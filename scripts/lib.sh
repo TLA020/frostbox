@@ -7,8 +7,17 @@ STATE_DIR="$REPO_DIR/state"
 POD_NAME="${POD_NAME:-frostbox}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 
-# shellcheck source=/dev/null
-[ -f "$REPO_DIR/.env" ] && . "$REPO_DIR/.env"
+# Load .env without overriding anything the caller already set, so that
+# `MAX_HOURS=2 make up` works the way AGENTS.md says it does.
+if [ -f "$REPO_DIR/.env" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key=${line%%=*}
+    eval "[ -n \"\${$key:-}\" ]" && continue
+    # shellcheck disable=SC2086
+    eval "export $key=${line#*=}"
+  done < "$REPO_DIR/.env"
+fi
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 ok() { printf '  ok   %s\n' "$*"; }
@@ -24,18 +33,30 @@ require_key() {
   export RUNPOD_API_KEY
 }
 
-# Prints the Pod id for $POD_NAME, or nothing.
-pod_id() {
-  runpodctl pod list 2>/dev/null |
-    jq -r --arg n "$POD_NAME" '.[]? | select(.name == $n) | .id' 2>/dev/null |
-    head -n 1
+# Fails loudly if the CLI is unreachable or returns something that is not a list.
+pod_list_json() {
+  local out
+  out=$(runpodctl pod list --all --output json) ||
+    die "cannot reach the Runpod API (runpodctl pod list failed)"
+  printf '%s' "$out" | jq -e 'type == "array"' >/dev/null 2>&1 ||
+    die "unexpected output from 'runpodctl pod list'; expected a JSON array"
+  printf '%s' "$out"
 }
 
-# Prints the runtime status for a Pod id, or "MISSING".
+# Everything the API knows about our Pod, or nothing.
+pod_json() {
+  local name=$POD_NAME
+  pod_list_json | jq -c --arg n "$name" 'map(select(.name == $n)) | .[0] // empty'
+}
+
+pod_id() { pod_json | jq -r '.id // empty' 2>/dev/null || true; }
+
+# runtimeStatus for an id, or MISSING / ERROR.
 pod_status() {
-  local id=$1
-  [ -n "$id" ] || { printf 'MISSING\n'; return; }
-  runpodctl pod get "$id" 2>/dev/null | jq -r '.runtimeStatus // "UNKNOWN"' 2>/dev/null || printf 'UNKNOWN\n'
+  local id=${1:-}
+  if [ -z "$id" ]; then printf 'MISSING\n'; return; fi
+  runpodctl pod get "$id" --output json 2>/dev/null | jq -r '.runtimeStatus // "unknown"' ||
+    printf 'MISSING\n'
 }
 
 # Resolves "host port" for a running Pod. Fails loudly rather than guessing.
@@ -49,23 +70,31 @@ pod_ssh() {
     port=$(printf '%s' "$out" | grep -oE '\b[0-9]{4,5}\b' | head -n 1 || true)
   fi
   [ -n "$host" ] && [ -n "$port" ] ||
-    die "could not read the Pod address. Run 'runpodctl ssh info $id' and put IP and PORT in .env as POD_IP and POD_PORT."
+    die "could not read the Pod address. Run 'runpodctl ssh info $id' and set POD_IP / POD_PORT in .env."
   printf '%s %s\n' "$host" "$port"
 }
 
-save_state() { # key value
-  local f="$STATE_DIR/$1"
-  printf '%s\n' "$2" > "$f"
-}
+save_state() { printf '%s\n' "$2" > "$STATE_DIR/$1"; }
 
-read_state() { # key [default]
+read_state() {
   local f="$STATE_DIR/$1"
   if [ -f "$f" ]; then cat "$f"; else printf '%s\n' "${2:-}"; fi
 }
 
-clear_state() { rm -f "$STATE_DIR"/pod_id "$STATE_DIR"/host "$STATE_DIR"/port "$STATE_DIR"/started_at "$STATE_DIR"/deadline; }
+clear_state() {
+  rm -f "$STATE_DIR"/pod_id "$STATE_DIR"/host "$STATE_DIR"/port \
+        "$STATE_DIR"/started_at "$STATE_DIR"/deadline "$STATE_DIR"/remote.env
+}
 
-# Seconds since the Pod was created locally, or 0.
+# The Pod id: local state first, then the API by name. Stops a stopped Pod from
+# being mistaken for a missing one.
+resolve_pod() {
+  local id
+  id=$(read_state pod_id "")
+  if [ -n "$id" ]; then printf '%s\n' "$id"; return; fi
+  pod_id
+}
+
 elapsed_seconds() {
   local started
   started=$(read_state started_at "")

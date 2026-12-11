@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Private access to the Pod: SSH tunnel for the UI and the API, or a shell.
+# Private access to the Pod: SSH tunnel for the UI and the API, a shell, or one command.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -13,7 +13,10 @@ SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$STATE_DIR/
           -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes
           -i "$SSH_KEY" -p "$PORT")
 
-case "${1:-tunnel}" in
+MODE=${1:-tunnel}
+[ "$#" -gt 0 ] && shift
+
+case "$MODE" in
   tunnel)
     LOCAL_PORT=${LOCAL_PORT:-18081}
     printf 'Tunnelling 127.0.0.1:%s -> Pod 127.0.0.1:8080\n' "$LOCAL_PORT"
@@ -25,7 +28,11 @@ case "${1:-tunnel}" in
   shell)
     exec ssh "${SSH_OPTS[@]}" "root@$HOST"
     ;;
+  run)
+    [ "$#" -gt 0 ] || die "usage: ssh.sh run <command>"
+    exec ssh "${SSH_OPTS[@]}" "root@$HOST" "$@" </dev/null
+    ;;
   *)
-    die "usage: ssh.sh [tunnel|shell]"
+    die "usage: ssh.sh [tunnel|shell|run <command>]"
     ;;
 esac
