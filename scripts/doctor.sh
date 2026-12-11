@@ -34,10 +34,15 @@ else
 fi
 
 step "runpod account"
-if [ -n "${RUNPOD_API_KEY:-}" ] && runpodctl user >/dev/null 2>&1; then
-  ok "the API key works"
+# Tests the permission the scripts actually use: list Pods. `runpodctl user`
+# needs a different scope, so it is not a valid check for this repo.
+if [ -z "${RUNPOD_API_KEY:-}" ]; then
+  warn "no key to test"
+  fail=1
+elif runpodctl pod list --all --output json >/dev/null 2>&1; then
+  ok "the API key can read Pods"
 else
-  warn "could not reach the Runpod API with this key"
+  warn "the key cannot list Pods; it needs Pods Read (and Write to start or stop one)"
   fail=1
 fi
 
