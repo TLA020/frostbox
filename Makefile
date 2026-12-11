@@ -1,15 +1,18 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
-.PHONY: help doctor up ui tunnel ssh status logs bench guard stop down fmt
+.PHONY: help doctor key gpus up ui tunnel ssh status logs bench guard stop down fmt
 
 help: ## Show this list
 	@grep -hE '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
 
-doctor: ## Check tools, key and SSH before spending anything
+doctor: ## Check tools, key, SSH and GPU stock before spending anything
 	@scripts/doctor.sh
 
 key: ## Replace the Runpod API key (or: make key FILE=/path/to/key.txt)
 	@scripts/set-key.sh $(FILE)
+
+gpus: ## Prices and live stock: your candidates, then every card over 24 GB
+	@scripts/gpu.sh
 
 up: ## Rent a GPU (or resume). Asks first; `make up ARGS=--yes` skips the prompt
 	@scripts/up.sh $(ARGS)

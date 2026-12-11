@@ -47,10 +47,36 @@ else
 fi
 
 step "settings"
-printf '  gpu        %s\n' "${GPU_ID:-NVIDIA RTX A5000}"
 printf '  cloud      %s\n' "${CLOUD_TYPE:-SECURE}"
 printf '  context    %s\n' "${CTX:-32768}"
 printf '  local port %s\n' "${LOCAL_PORT:-18081}"
+
+# Read-only, and the most useful thing to see before renting: which of the cards
+# you are willing to pay for have stock this minute.
+if [ -n "${RUNPOD_API_KEY:-}" ] && command -v runpodctl >/dev/null 2>&1; then
+  . "$REPO_DIR/scripts/gpu.sh"
+  step "gpu candidates"
+  if [ -n "${GPU_ID:-}" ]; then
+    printf '  GPU_ID is set, so only this card is considered:\n'
+  else
+    printf '  from GPU_PREFERENCE, cheapest with stock wins:\n'
+  fi
+  if CATALOG=$(gpu_catalog 2>/dev/null); then
+    gpu_plan "$CATALOG"
+    printf '%s' "$GPU_PLAN_TABLE"
+    [ -n "$GPU_PLAN_SKIPPED" ] && printf '%s' "$GPU_PLAN_SKIPPED"
+    printf '  at most $%s per hour; waits up to %sm, polling every %ss\n' \
+      "$(gpu_money "$GPU_PLAN_MAX")" "$GPU_WAIT_MINUTES" "$GPU_POLL_SECONDS"
+    if [ -n "$(gpu_pick "$CATALOG")" ]; then
+      ok "at least one of them has stock now"
+    else
+      warn "none of them has stock right now; 'make up' would wait for one"
+    fi
+  else
+    warn "could not read the GPU catalog"
+    fail=1
+  fi
+fi
 
 [ "$fail" -eq 0 ] || die "fix the items marked warn above"
 printf '\nEverything is in place. Next: make up\n'

@@ -75,8 +75,62 @@ The server is already launched with the thinking defaults.
 The model itself supports far more, but every extra token of context costs VRAM and prefill time. If
 you genuinely need more, raise `CTX` and expect a slower first token.
 
+**Your client's own limit has to match `CTX`.** A client that thinks the window is 32K will compact
+or truncate while the server still has 200K free, and it looks like the model forgetting things.
+
 `--parallel 1` is set, so one request at a time gets the whole window. A harness that fires several
 requests at once will queue them.
+
+## opencode
+
+This block works. The field names are the part that costs time, so they are spelled out:
+
+```jsonc
+"provider": {
+  "frostbox": {
+    "name": "Frostbox (Dark-Frost-35B)",
+    "package": "@opencode/ai/providers/openai-compatible",
+    "settings": {
+      "baseURL": "http://127.0.0.1:18081/v1",
+      "apiKey": "<the contents of state/api_key>"
+    },
+    "models": {
+      "dark-frost-35b": {
+        "modelID": "Dark-Frost-35B",
+        "name": "Dark-Frost-35B (Runpod)",
+        "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+        "compatibility": {
+          "reasoningField": "reasoning_content",
+          "maxTokensField": "max_tokens"
+        },
+        "limit": { "context": 262144, "output": 16384 },
+        "body": { "reasoning_effort": "high" },
+        "variants": [
+          { "id": "xhigh", "body": { "reasoning_effort": "xhigh" } },
+          { "id": "off",   "body": { "chat_template_kwargs": { "enable_thinking": false } } }
+        ]
+      }
+    }
+  }
+}
+```
+
+- The credentials live in **`settings`**, as `baseURL` and `apiKey`. `options.apiKey` is a different
+  provider shape and is ignored here, which shows up as a 401 from `llama-server`.
+- `apiKey` is the `llama-server` key in `state/api_key`, written by `make up`. It is not your Runpod
+  key. Without a key the request is refused; with the wrong one you get 401.
+- `modelID` must be `Dark-Frost-35B`, the `--alias` the server runs with. The key above it
+  (`dark-frost-35b`) is only the local name, so the model is `frostbox/dark-frost-35b`.
+- `compatibility.reasoningField` must be `reasoning_content`, or the thinking is dropped instead of
+  shown.
+- `limit.context` must equal the Pod's `CTX`. 262144 here matches `CTX=262144`; leave it at 32768
+  for a 24 GB card.
+- The `off` variant uses `chat_template_kwargs.enable_thinking: false`. Do not put
+  `reasoning_effort: "off"` inside `chat_template_kwargs`: this template rejects it as conflicting
+  with `enable_thinking`.
+
+The provider only works while `make tunnel` is running. Without the tunnel it fails to connect,
+which is the intended failure: there is no public endpoint.
 
 ## Timeouts
 

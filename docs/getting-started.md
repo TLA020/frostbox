@@ -110,6 +110,33 @@ The check separates a key Runpod does not know (401) from a key that exists but 
 
 Nothing to do. `make up` downloads it, checks it against the published SHA-256, and starts serving.
 
+## 4. The first run, in order
+
+```bash
+cp .env.example .env     # RUNPOD_API_KEY is the only field you must fill in
+make doctor              # tools, key, SSH key, and which of your GPUs have stock
+make gpus                # prices and live stock, cheapest first
+make up                  # shows every candidate and its price, then asks
+make tunnel              # keep this open; it is the only way in
+make status              # state, uptime, spend, time left
+make down                # terminate, stop paying
+```
+
+## If the first `make up` fails
+
+| Symptom | Cause | Do this |
+|---|---|---|
+| `nothing from your list came into stock` | every card in `GPU_PREFERENCE` is out of stock | `make gpus`, add a card that has stock, or raise `GPU_WAIT_MINUTES` |
+| `no such card in the catalog` | the name is not a `gpuId` | copy the exact name from `make gpus` |
+| `no SECURE price, that cloud does not offer it` | that card exists only on the other cloud | change the card or `CLOUD_TYPE` |
+| `the key cannot list Pods` | Read Only key, or an expired one | new key with Pods Read+Write, then `make key` |
+| `no SSH address for ... after 5 minutes` | the image never started sshd | keep the default `IMAGE`; see [runpod.md](runpod.md#image) |
+| `glibc ... is too old` in `make logs` | an Ubuntu 22.04 image | keep the default `IMAGE` (24.04, glibc 2.39) |
+| `pod list` says `initializing` forever | the API lags, the Pod is probably fine | `make status`, which uses `pod get` |
+
+Nothing in that table costs money except a Pod that was actually created, and `make down` ends that.
+`make up` creates nothing until you have answered its question.
+
 ## Optional: let an agent drive Runpod in general
 
 Runpod publishes an official agent setup page at <https://agents.runpod.io/>, which installs their
