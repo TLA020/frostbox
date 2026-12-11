@@ -27,12 +27,25 @@ contract and nothing else.
 
 | Setup | Per hour | Notes |
 |---|---:|---|
-| RTX A5000 24 GB, Secure | ~$0.27 | Default. About 21 GB of VRAM; 10.7 GB stays on disk. |
-| RTX 3090 24 GB, Secure | ~$0.50 | Faster memory, more bandwidth. |
-| RTX A5000 24 GB, Community | ~$0.16 | Cheaper, but SSH may not be reachable. |
+| A40 48 GB, Secure | ~$0.59 | Default. Everything fits, including `DRAFT=1`. |
+| RTX 3090 24 GB, Secure | ~$0.50 | Cheapest fit. About 21 GB of VRAM; 10.7 GB stays on disk. |
+| L40S 48 GB, Secure | ~$1.09 | Faster, when the cheaper two are out of stock. |
 
-Pods bill **per second**. A four-hour session on the default GPU is about a euro. A Pod you forget
-to stop is about $200 a month.
+Pods bill **per second**. A two-hour session on the default GPU is about $1.20. A Pod you forget to
+stop is about $430 a month.
+
+Check availability before you pick, because `runpodctl gpu list` only shows what is in stock **at
+that moment** and the list changes by the minute:
+
+```bash
+runpodctl gpu list --output json | jq -r '.[] | select(.memoryInGb >= 24)
+  | "\(.gpuId)\t\(.memoryInGb)GB\t$\(.securePricePerHr)/h\t\(.stockStatus)"'
+```
+
+A GPU that is not in that list fails to create with *"There are no longer any instances available
+with the requested specifications"*. That message is literal: it is about stock, not about your
+request or your image. A bad image name gives a different, explicit error instead
+(*"Container image ... was not found on the registry"*).
 
 Two habits that matter more than anything in this repo:
 

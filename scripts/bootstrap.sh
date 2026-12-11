@@ -45,7 +45,7 @@ if command -v ldd >/dev/null 2>&1; then
     say "glibc $have"
     if [ "$(printf '%s\n2.38\n' "$have" | sort -V | head -n1)" != "2.38" ]; then
       say "glibc $have is too old for the prebuilt binaries (need 2.38)."
-      say "Use IMAGE=nvidia/cuda:12.8.1-runtime-ubuntu24.04 (the default) and recreate the Pod."
+      say "Use IMAGE=runpod/base:3.1.0-cuda1281-ubuntu2404 (the default) and recreate the Pod."
       exit 1
     fi
   fi

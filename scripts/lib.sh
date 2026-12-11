@@ -54,6 +54,18 @@ pod_json() {
 
 pod_id() { pod_json | jq -r '.id // empty'; }
 
+# Everything the API knows about one Pod, by id.
+#
+# Use this, not pod_json, for anything that reads runtimeStatus or uptimeSeconds:
+# 'pod list --all' keeps reporting runtimeStatus "initializing" and
+# uptimeSeconds null long after the container is up and serving, while
+# 'pod get <id>' reflects reality. Same lag as 'ssh info'.
+pod_get_json() {
+  local id=${1:-}
+  [ -n "$id" ] || return 1
+  runpodctl pod get "$id" --output json 2>/dev/null || return 1
+}
+
 # runtimeStatus for an id, or MISSING / ERROR.
 pod_status() {
   local id=${1:-}
