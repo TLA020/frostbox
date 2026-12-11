@@ -99,6 +99,10 @@ Pods bill per second. A two-hour session on an A40 is about $1.20, and `make dow
 | RTX A6000 | 48 GB | $0.69 | Equivalent to the A40 here. |
 | L40S | 48 GB | $1.09 | When the cheaper ones are unavailable. |
 
+Runpod is the cheapest option in this class: it sells 24 GB cards from $0.16, and the next
+cheapest provider we checked does not. Where it stops being cheapest, and why, is a short
+section at the end of [`docs/runpod.md`](docs/runpod.md#a-side-note-when-runpod-stops-being-the-cheapest).
+
 **You do not have to pick one.** `GPU_PREFERENCE` in `.env` is a list, cheapest first, and `make up`
 takes the cheapest entry that has stock. `make gpus` shows that list with live prices, plus the rest
 of the catalog, without creating anything.
