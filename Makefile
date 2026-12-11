@@ -8,6 +8,9 @@ help: ## Show this list
 doctor: ## Check tools, key and SSH before spending anything
 	@scripts/doctor.sh
 
+key: ## Replace the Runpod API key (never echoed, never in history)
+	@scripts/set-key.sh
+
 up: ## Rent a GPU (or resume), install, download the model, start serving
 	@scripts/up.sh
 

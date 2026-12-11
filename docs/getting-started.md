@@ -87,6 +87,15 @@ runpodctl ssh list-keys
 Do not run `runpodctl doctor` again until that bug is fixed upstream: it rewrites the config file and
 can empty the key you just wrote.
 
+### Rotating a key later
+
+```bash
+make key
+```
+
+It asks for the key without echoing it, writes both `~/.runpod/config.toml` and `.env`, sets both to
+`0600`, and then proves the key works before saying so. Nothing lands in your shell history.
+
 ## 3. The model
 
 Nothing to do. `make up` downloads it, checks it against the published SHA-256, and starts serving.
