@@ -12,6 +12,7 @@ LLAMA=$ROOT/llama.cpp/llama-server
 [ -f "$ROOT/env" ] && . "$ROOT/env"
 CTX=${CTX:-32768}
 MTP_DEPTH=${MTP_DEPTH:-2}
+DRAFT=${DRAFT:-0}
 PROFILE=${PROFILE:-full}
 API_KEY=${API_KEY:-}
 
@@ -31,10 +32,15 @@ args=(
   --host 127.0.0.1 --port 8080
 )
 
-# Speculative decoding needs both a draft model and a spec type. Passing the
-# spec type alone makes llama-server refuse to start, so they move together.
-if [ -f "$MODELS/mtp-Dark-Frost-35B-Q8_0.gguf" ] && [ "$MTP_DEPTH" -gt 0 ]; then
-  args+=(-md "$MODELS/mtp-Dark-Frost-35B-Q8_0.gguf" --spec-type draft-mtp --spec-draft-n-max "$MTP_DEPTH")
+# Speculative decoding. Shard 1 already carries the blk.40 MTP weights, so the
+# built-in head is enough and costs no extra VRAM. The standalone head (DRAFT=1)
+# is 1.86 GiB more and does not fit on a 24 GB card next to the model, the vision
+# projector and a 32K context: the authors' verified 20.86 GiB is without it.
+if [ "$MTP_DEPTH" -gt 0 ]; then
+  if [ "$DRAFT" = "1" ] && [ -f "$MODELS/mtp-Dark-Frost-35B-Q8_0.gguf" ]; then
+    args+=(-md "$MODELS/mtp-Dark-Frost-35B-Q8_0.gguf")
+  fi
+  args+=(--spec-type draft-mtp --spec-draft-n-max "$MTP_DEPTH")
 fi
 
 if [ "$PROFILE" = "hybrid" ]; then
@@ -43,9 +49,8 @@ if [ "$PROFILE" = "hybrid" ]; then
   # of VRAM this way, so it runs on a 4-8 GB card.
   args+=(-ngl 99 -ot '\.ffn_.*_exps\.=CPU')
 else
-  # 24 GB or more: everything on the GPU. The authors measured 20.9 GiB at 32K
-  # context including the vision projector. Shard 2 is memory-mapped from disk,
-  # so it is not part of that figure.
+  # 24 GB or more: everything that is loaded goes on the GPU. Shard 2 is the PLE
+  # n-gram table and is memory-mapped from disk, so -ngl does not move it.
   args+=(-ngl 99)
 fi
 

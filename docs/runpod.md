@@ -7,14 +7,17 @@ cheap to run: the weights are what matter, not the FLOPs.
 
 | GPU | VRAM | Secure price | Fit |
 |---|---:|---:|---|
-| RTX A5000 | 24 GB | ~$0.27/h | Default. Whole model in VRAM. |
+| RTX A5000 | 24 GB | ~$0.27/h | Default. About 21 GB used, of which 10.7 GB of shard 2 stays on disk. |
 | RTX 3090 | 24 GB | ~$0.50/h | Same fit, roughly 20% more memory bandwidth. |
-| L40S | 48 GB | ~$1.09/h | Only worth it for contexts above 64K. |
+| L40S | 48 GB | ~$1.09/h | Only worth it for contexts above 64K, or with `DRAFT=1`. |
 | Any 8-16 GB card | 8-16 GB | varies | `PROFILE=hybrid`, experts in system RAM. |
 
-The model authors measured the full-offload profile at **20.86 GiB of VRAM** with 32K context and
-the vision projector loaded. A 24 GB card therefore has roughly 3 GB of headroom, which is why
-`CTX=32768` is the default and not 131072.
+The model authors measured **20.86 GiB of VRAM** with 32K context and the vision projector loaded,
+on the command line that does **not** use the standalone MTP head. The 1.86 GiB draft head is opt-in
+(`DRAFT=1`) for exactly that reason: on a 24 GB card it does not fit. The MTP head built into shard 1
+is used either way and costs nothing extra.
+
+That is why `CTX=32768` is the default and not 131072.
 
 ## Why SECURE and not COMMUNITY
 

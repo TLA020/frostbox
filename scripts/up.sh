@@ -30,8 +30,15 @@ PROFILE=${PROFILE:-full}
 LLAMA_TAG=${LLAMA_TAG:-b13145}
 MAX_HOURS=${MAX_HOURS:-2}
 GUARD=${GUARD:-1}
+DRAFT=${DRAFT:-0}
 
 case "$VOLUME_GB" in ''|*[!0-9]*) VOLUME_GB=0 ;; esac
+
+if [ "$VOLUME_GB" -gt 0 ]; then
+  storage="container ${CONTAINER_DISK_GB} GB + volume ${VOLUME_GB} GB (volume survives 'make stop')"
+else
+  storage="container ${CONTAINER_DISK_GB} GB, nothing kept after 'make down'"
+fi
 
 # Estimate for the confirmation screen. After the Pod exists, `make status`
 # shows the real costPerHr from the API.
@@ -69,11 +76,6 @@ fi
 
 if [ -z "$POD" ]; then
   step "what this will cost"
-  if [ "$VOLUME_GB" -gt 0 ]; then
-    storage="container ${CONTAINER_DISK_GB} GB + volume ${VOLUME_GB} GB (volume survives 'make stop')"
-  else
-    storage="container ${CONTAINER_DISK_GB} GB, nothing kept after 'make down'"
-  fi
   cat <<EOF
   gpu        $GPU_ID x$GPU_COUNT on $CLOUD_TYPE
   rate       about \$$RATE per hour
@@ -82,7 +84,7 @@ if [ -z "$POD" ]; then
   context    $CTX tokens, profile $PROFILE
 EOF
   if [ "$ASSUME_YES" != "1" ]; then
-    [ -t 0 ] || die "no terminal to confirm on. Get a human's approval, then run: make up --yes"
+    [ -t 0 ] || die "no terminal to confirm on. Get a human's approval, then run: make up ARGS=--yes"
     printf 'Start this Pod? [y/N] '
     read -r answer
     case "$answer" in
@@ -124,6 +126,19 @@ EOF
 fi
 save_state pod_id "$POD"
 
+# Arm the deadline and the guard the moment a Pod exists. Everything after this
+# point can fail; if it does, the Pod still gets terminated on schedule instead
+# of billing until someone notices.
+NOW=$(date +%s)
+save_state started_at "$NOW"
+save_state deadline "$(( NOW + MAX_HOURS * 3600 ))"
+save_state volume_gb "$VOLUME_GB"
+save_state container_disk_gb "$CONTAINER_DISK_GB"
+if [ "$GUARD" = "1" ]; then
+  setsid nohup "$REPO_DIR/scripts/guard.sh" >/dev/null 2>&1 </dev/null &
+  ok "guard armed: terminated at $(date -d "@$(( NOW + MAX_HOURS * 3600 ))" '+%H:%M') even if the rest fails"
+fi
+
 step "waiting for the container"
 STATUS=""
 for _ in $(seq 1 120); do
@@ -164,12 +179,15 @@ step "writing the Pod configuration"
 cat > "$STATE_DIR/remote.env" <<EOF
 CTX=$CTX
 MTP_DEPTH=$MTP_DEPTH
+DRAFT=$DRAFT
 PROFILE=$PROFILE
 LLAMA_TAG=$LLAMA_TAG
 API_KEY=$API_KEY
 HF_TOKEN=${HF_TOKEN:-}
 EOF
+chmod 600 "$STATE_DIR/remote.env"
 SCP "$STATE_DIR/remote.env" "root@$POD_IP:/workspace/frostbox/env"
+RSH 'chmod 600 /workspace/frostbox/env'
 ok "installed at /workspace/frostbox"
 
 step "installing and starting the server (this is the long part)"
@@ -185,17 +203,6 @@ for i in $(seq 1 300); do
   sleep 5
 done
 ok "healthy"
-
-NOW=$(date +%s)
-save_state started_at "$NOW"
-save_state deadline "$(( NOW + MAX_HOURS * 3600 ))"
-save_state volume_gb "$VOLUME_GB"
-save_state container_disk_gb "$CONTAINER_DISK_GB"
-
-if [ "$GUARD" = "1" ]; then
-  setsid nohup "$REPO_DIR/scripts/guard.sh" >/dev/null 2>&1 </dev/null &
-  ok "guard armed: the Pod is terminated at $(date -d "@$(( NOW + MAX_HOURS * 3600 ))" '+%H:%M')"
-fi
 
 cat <<EOF
 
