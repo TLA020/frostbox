@@ -1,0 +1,79 @@
+# frostbox
+
+> Rents a Runpod GPU, installs llama.cpp, serves the Dark-Frost-35B GGUF behind an SSH tunnel on
+> `127.0.0.1:18081`, and tears the whole thing down again. Commands are `make` targets in this
+> repository. Everything the agent needs is here; do not invent flags.
+
+## If a human asked you to "get it running" or "let me chat with Dark-Frost"
+
+Work through the steps in order. Stop and report at the first failure rather than improvising.
+
+1. `make doctor` — read-only, free. It checks `runpodctl`, `ssh`, `scp`, `curl`, `jq`, `python3`,
+   `make`, the API key, whether Runpod knows the SSH key, and prints live GPU stock and prices.
+2. If it fails, fix only what it names. If `RUNPOD_API_KEY` is empty, run `make key` and let the human
+   type the key; never ask for the key in chat and never put it on a command line.
+3. `make gpus` — the candidate list with live prices and stock. Free.
+4. **Ask the human before spending.** Quote the GPU, the hourly rate and the highest possible price
+   from `make gpus`, plus the deadline (`MAX_HOURS`, default 2). Only after an explicit yes, run
+   `make up ARGS=--yes`. Without `ARGS=--yes` the command asks on a terminal and refuses when there
+   is none, which is the intended behaviour.
+5. `make up` may wait for stock (`GPU_WAIT_MINUTES`, default 20). Waiting is not a failure; report
+   what it is waiting for if it takes long.
+6. When it prints "healthy", start the tunnel in the background and keep it alive:
+   `make tunnel &` or a separate session. Nothing works without it.
+7. Verify end to end, do not just trust "healthy":
+   - `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/health` returns `200`.
+   - `curl -s http://127.0.0.1:18081/v1/models -H "Authorization: Bearer $(cat state/api_key)"`
+     lists `Dark-Frost-35B`.
+   - One chat completion returns text, and one request with `tools` returns a `tool_calls` array.
+8. Report: GPU, rate, Pod id, `make status` output, and whether the tunnel is up.
+
+## If a human asked you to stop or clean up
+
+`make down`. It terminates the Pod and deletes the disk; `make status` afterwards must say nothing is
+billing. `make stop` is the wrong answer unless they asked to keep the model.
+
+## Endpoint contract
+
+```
+Base URL   http://127.0.0.1:18081/v1      only through the tunnel
+Model id   Dark-Frost-35B
+Auth       Authorization: Bearer <contents of state/api_key>
+OpenAI     /v1/chat/completions, /v1/models, /v1/completions
+```
+
+The server listens on the Pod's loopback only. Port 8080 is never published; the Pod's public HTTP
+proxy is unauthenticated and truncates at 100 seconds, so never use it.
+
+## Hard rules
+
+- Never create a Pod whose price the human has not seen and approved. A different GPU is a different
+  bill.
+- Never publish port 8080, and never widen the tunnel beyond `127.0.0.1`.
+- Never print, log or commit `RUNPOD_API_KEY` or `state/api_key`.
+- Never run `runpodctl doctor`; its GraphQL check can blank the API key. Use `make key`.
+- Always end with `make down`, including after a failure. If your own host can disappear, wrap it:
+  `trap 'make down' EXIT`.
+- Do not edit `.env.example` defaults to raise costs.
+
+## When something goes wrong
+
+| Symptom | Read |
+|---|---|
+| `make up` fails on create | stock churn; see docs/runpod.md, and let it wait |
+| container never starts, sshd missing | the image has `Cmd: null`; the default `runpod/base:...-ubuntu2404` is the fix |
+| `make up` waits forever after "created" | `make logs` shows bootstrap.log and serve.log |
+| llama.cpp will not start | glibc older than 2.38; the image must be Ubuntu 24.04 |
+| server dies on load | `CTX` too high for the card; docs/runpod.md has the VRAM table |
+| a client compacts early | its own `limit.context` is smaller than `CTX` |
+
+`make logs` is the first stop for anything after the Pod exists. `make status` proves whether money is
+being spent.
+
+## Files worth reading
+
+- `AGENTS.md` — operating rules for agents working in this repo
+- `docs/getting-started.md` — first ten minutes, account and key problems
+- `docs/runpod.md` — Pod shape, stock and waiting, costs, context and VRAM
+- `docs/harness.md` — API contract and a working opencode provider block
+- `CONTRIBUTING.md` — the money rules for changing this repo
