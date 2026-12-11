@@ -30,7 +30,26 @@ on the command line that does **not** use the standalone MTP head. The 1.86 GiB 
 (`DRAFT=1`) for exactly that reason: on a 24 GB card it does not fit. The MTP head built into shard 1
 is used either way and costs nothing extra.
 
-That is why `CTX=32768` is the default and not 131072.
+That is why `CTX=32768` is the default for a 24 GB card.
+
+## A bigger context costs almost nothing, if you have the VRAM
+
+The KV cache here is small because only 10 of the 40 layers keep one, and those have 2 KV heads of
+256 dimensions: about **10 KiB per token** with `-ctk q8_0 -ctv q8_0`, so:
+
+| Context | KV cache | Prefill time at ~2,000 tok/s |
+|---:|---:|---:|
+| 32,768 | 0.3 GiB | under a minute |
+| 131,072 | 1.3 GiB | about a minute |
+| 262,144 | 2.6 GiB | about two minutes |
+
+On a 48 GB card the model uses about 21 GiB and a 128K context about 1.3 GiB, so there is no reason
+to stay at 32K. Measured on an A40: 23.8 GiB of 46 GB used at `CTX=131072`.
+
+To raise it, change `CTX` in the Pod's `/workspace/frostbox/env` and restart `llama-server`, or set
+it before `make up`. Raise the client's own context limit to match, or the client will compact long
+before the server needs to.
+
 
 ## Image
 
