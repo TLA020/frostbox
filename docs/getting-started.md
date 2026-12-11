@@ -93,8 +93,10 @@ can empty the key you just wrote.
 make key
 ```
 
-It asks for the key without echoing it, writes both `~/.runpod/config.toml` and `.env`, sets both to
-`0600`, and then proves the key works before saying so. Nothing lands in your shell history.
+It asks for the key without echoing it, checks it against the API **before writing anything**, and
+only then writes both `~/.runpod/config.toml` and `.env` (`0600`). A typo or a disabled key changes
+nothing. The check reports the difference between a key Runpod does not know (401) and a key that
+exists but lacks Pods Read (403), because those need different fixes.
 
 ## 3. The model
 
