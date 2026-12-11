@@ -44,12 +44,15 @@ pod_list_json() {
 }
 
 # Everything the API knows about our Pod, or nothing.
+# The list call must fail loudly: a swallowed error here used to make a missing
+# Pod look like no Pod, which both duplicated Pods and skipped teardown.
 pod_json() {
-  local name=$POD_NAME
-  pod_list_json | jq -c --arg n "$name" 'map(select(.name == $n)) | .[0] // empty'
+  local j name=$POD_NAME
+  j=$(pod_list_json) || exit 1
+  printf '%s' "$j" | jq -c --arg n "$name" 'map(select(.name == $n)) | .[0] // empty'
 }
 
-pod_id() { pod_json | jq -r '.id // empty' 2>/dev/null || true; }
+pod_id() { pod_json | jq -r '.id // empty'; }
 
 # runtimeStatus for an id, or MISSING / ERROR.
 pod_status() {
