@@ -83,9 +83,11 @@ requests at once will queue them.
 
 ## opencode
 
-In `~/.config/opencode/opencode.jsonc`, under the top-level **`providers`** key (plural; the singular
-`provider` is a different, older shape and is silently ignored by this file). The field names are the
-part that costs time, so they are spelled out:
+In `~/.config/opencode/opencode.jsonc`, under the top-level **`providers`** key (plural). The older
+singular `provider` key is marked deprecated in the config schema and takes a different shape
+(`options` instead of `settings`), so a block copied from one into the other is the usual way to end
+up with a model that does not appear. The field names are the part that costs time, so they are
+spelled out:
 
 ```jsonc
 "providers": {
