@@ -15,6 +15,7 @@ check "ssh" command -v ssh
 check "scp" command -v scp
 check "curl" command -v curl
 check "jq" command -v jq
+check "python3" command -v python3
 check "make" command -v make
 
 step "credentials"
@@ -28,6 +29,14 @@ fi
 step "ssh key"
 if [ -f "$SSH_KEY" ]; then
   ok "private key $SSH_KEY"
+  # The file existing is not enough: Runpod has to know the public half, or no
+  # Pod will accept it. This is the check the README used to promise.
+  if runpodctl ssh list-keys 2>/dev/null | grep -qF "$(cut -d' ' -f2 "$SSH_KEY.pub" 2>/dev/null)"; then
+    ok "registered with Runpod"
+  else
+    warn "not registered: runpodctl ssh add-key --key-file $SSH_KEY.pub"
+    fail=1
+  fi
 else
   warn "no private key at $SSH_KEY; set SSH_KEY in .env"
   fail=1

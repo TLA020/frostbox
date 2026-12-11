@@ -41,7 +41,10 @@ else
   DISK=$(read_state container_disk_gb "50")
   VOL=$(read_state volume_gb "0")
   if [ "${VOL:-0}" -gt 0 ]; then
-    ok "stopped. Volume of ${VOL} GB kept, about \$$(awk -v g="$VOL" 'BEGIN{printf "%.0f", g*0.20}')/month."
+    VOLC=$(awk -v g="$VOL" 'BEGIN{printf "%.0f", g*0.20}')
+    DISKC=$(awk -v g="$DISK" 'BEGIN{printf "%.0f", g*0.10}')
+    ok "stopped. Volume of ${VOL} GB kept."
+    warn "still billed: about \$${VOLC}/month for the volume and \$${DISKC}/month for the ${DISK} GB container disk."
   else
     ok "stopped, but nothing here is worth keeping without a volume."
     warn "the container disk (${DISK} GB) is still billed, about \$$(awk -v g="$DISK" 'BEGIN{printf "%.0f", g*0.10}')/month."

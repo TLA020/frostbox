@@ -5,7 +5,7 @@ Usage:
   python3 bench.py [--url http://127.0.0.1:8080] [--model Dark-Frost-35B] [--api-key K] [--samples 400]
 
 Prints prompt processing and generation speed for a short and a long prompt.
-The long prompt is about 14K tokens, which is the realistic case for an agent.
+The long prompt is roughly 8K tokens, which is the realistic case for an agent.
 """
 
 import argparse
