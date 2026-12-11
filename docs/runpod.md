@@ -37,22 +37,33 @@ with `--api-key` so that even a misconfigured port cannot be used by someone els
 
 ## Storage
 
-`VOLUME_GB=60` creates a persistent volume at `/workspace`. It holds:
+The default is **no volume**. The model lives on the container disk, `make down` deletes it, and
+nothing is billed between sessions. A cold start costs about four minutes of download instead of
+money. That is the right trade for occasional testing.
 
-- `llama.cpp/` - prebuilt CUDA binaries, about 40 MB
-- `models/` - 19.1 GiB core shard, 10.7 GiB PLE shard, 1.9 GiB MTP head, 0.8 GiB vision projector
+`VOLUME_GB=0` (default) means:
 
-A stopped Pod keeps that volume and bills roughly $0.20/GB/month, so about $12/month for 60 GB. That
-is the price of not re-downloading 30 GB every session. `make down` deletes it.
+- `make down` deletes the Pod and everything on it, and billing stops completely.
+- `make stop` is a bad idea: it keeps the container disk at about $0.10/GB/month and gains you
+  nothing, because the next start still has to reinstall. `make stop` warns about this.
 
-The PLE shard is **read from disk while generating**, not held in memory. That is a deliberate
-feature of this model, and it means the volume must be fast local storage, not a network volume.
+Set `VOLUME_GB=60` if you test several times in a week:
 
-## Billing
+- `make stop` keeps a volume of 60 GB at about $0.20/GB/month, so roughly $12/month.
+- `make up` then resumes in about a minute.
+- `make down` still deletes it, so the volume is never a surprise on the bill.
 
-Pods bill per second. Container disk is billed while the Pod exists. The volume is billed whether
-the Pod runs or not.
+The model is two GGUF shards plus an MTP head and a vision projector, about 32 GiB in total. The PLE
+shard (10.7 GiB) is **read from disk while generating**, not held in memory, which is why the storage
+should be fast local disk and not a network volume.
 
-A four-hour session on the A5000 is about one euro. A forgotten Pod is about $200 a month. Set a
-budget limit in the Runpod console; it is the only limit that keeps working when your laptop is
-asleep.
+## What costs what
+
+| Item | Rate | When |
+|---|---:|---|
+| GPU (A5000, Secure) | ~$0.27/h | while running |
+| Container disk, 50 GB | ~$0.10/GB/month | while the Pod exists |
+| Volume, if you set one | ~$0.20/GB/month | while it exists, running or not |
+
+Billing is per second. A four-hour session with no volume is about one euro, and `make down` takes it
+to zero.

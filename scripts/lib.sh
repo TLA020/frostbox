@@ -62,19 +62,33 @@ pod_status() {
     printf 'MISSING\n'
 }
 
-# Resolves "host port" for a running Pod. Fails loudly rather than guessing.
-pod_ssh() {
+# Prints "host port", or returns 1 when the Pod has no SSH endpoint yet.
+#
+# Source of truth is `pod get`: as soon as the container reports, it carries
+# .ssh.ip and .ssh.port. `runpodctl ssh info` lags behind and can answer
+# "no container reported yet" while the Pod is already up and reachable.
+pod_ssh_raw() {
   local id=$1 out host port
-  out=$(runpodctl ssh info "$id" 2>/dev/null || true)
-  host=$(printf '%s' "$out" | jq -r '.ip // .host // .sshHost // empty' 2>/dev/null || true)
-  port=$(printf '%s' "$out" | jq -r '.port // .sshPort // empty' 2>/dev/null || true)
+  out=$(runpodctl pod get "$id" 2>/dev/null) || return 1
+  host=$(printf '%s' "$out" | jq -r '.ssh.ip // empty' 2>/dev/null || true)
+  port=$(printf '%s' "$out" | jq -r '.ssh.port // empty' 2>/dev/null || true)
+
+  if [ -z "$host" ] || [ -z "$port" ]; then
+    out=$(runpodctl ssh info "$id" 2>/dev/null || true)
+    host=$(printf '%s' "$out" | jq -r '.ip // .host // .sshHost // empty' 2>/dev/null || true)
+    port=$(printf '%s' "$out" | jq -r '.port // .sshPort // empty' 2>/dev/null || true)
+  fi
   if [ -z "$host" ] || [ -z "$port" ]; then
     host=$(printf '%s' "$out" | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -n 1 || true)
     port=$(printf '%s' "$out" | grep -oE '\b[0-9]{4,5}\b' | head -n 1 || true)
   fi
-  [ -n "$host" ] && [ -n "$port" ] ||
-    die "could not read the Pod address. Run 'runpodctl ssh info $id' and set POD_IP / POD_PORT in .env."
+  [ -n "$host" ] && [ -n "$port" ] || return 1
   printf '%s %s\n' "$host" "$port"
+}
+
+pod_ssh() {
+  pod_ssh_raw "$1" ||
+    die "no SSH address for $1 yet. Run 'runpodctl ssh info $1' and set POD_IP / POD_PORT in .env."
 }
 
 save_state() { printf '%s\n' "$2" > "$STATE_DIR/$1"; }

@@ -38,5 +38,13 @@ if [ "$MODE" = terminate ]; then
 else
   step "stopping $POD"
   runpodctl pod stop "$POD" || die "could not stop $POD; it is still billing"
-  ok "stopped. Disk kept; 'make up' resumes in under a minute."
+  DISK=$(read_state container_disk_gb "50")
+  VOL=$(read_state volume_gb "0")
+  if [ "${VOL:-0}" -gt 0 ]; then
+    ok "stopped. Volume of ${VOL} GB kept, about \$$(awk -v g="$VOL" 'BEGIN{printf "%.0f", g*0.20}')/month."
+  else
+    ok "stopped, but nothing here is worth keeping without a volume."
+    warn "the container disk (${DISK} GB) is still billed, about \$$(awk -v g="$DISK" 'BEGIN{printf "%.0f", g*0.10}')/month."
+    warn "re-downloading takes about 4 minutes, so 'make down' is usually cheaper."
+  fi
 fi

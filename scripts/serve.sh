@@ -4,7 +4,9 @@ set -euo pipefail
 
 ROOT=/workspace/frostbox
 MODELS=$ROOT/models
-LLAMA=$ROOT/llama.cpp/bin/llama-server
+# The release tarball is llama-<tag>/ with the binaries at its root, so
+# --strip-components=1 drops them straight into llama.cpp/. There is no bin/.
+LLAMA=$ROOT/llama.cpp/llama-server
 # Everything, including the API key, comes from the env file on the Pod, so no
 # secret ever appears in a process list.
 [ -f "$ROOT/env" ] && . "$ROOT/env"
