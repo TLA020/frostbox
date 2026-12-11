@@ -55,9 +55,37 @@ curl -fsSL https://cli.runpod.net | sudo bash
 runpodctl doctor          # API key plus SSH key, in one step
 ```
 
-`runpodctl doctor` writes the key to `~/.runpod/config.toml` and registers your public SSH key with
-Runpod. The scripts here read the key from `RUNPOD_API_KEY` if you set it in `.env`, and otherwise
-fall back to what `doctor` saved.
+### If `runpodctl doctor` says the API key was not accepted
+
+Known failure, seen on runpodctl 3.2.0. `doctor` validates the key against Runpod's GraphQL
+endpoint, which can answer `{"error":{}}` with no message. `doctor` reads that as a 401, gives up
+after its first check, and leaves `~/.runpod/config.toml` containing `apikey = ''`. Every later
+command then fails with `api key not found`, even though the key is fine.
+
+Check the key yourself before believing the CLI:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://api.runpod.io/v2/pods \
+  -H "Authorization: Bearer $RUNPOD_API_KEY"
+```
+
+`200` means the key works. Write it into the config by hand, using the field name `apikey`:
+
+```bash
+umask 077
+printf "apikey = '%s'\napiurl = 'https://api.runpod.io/graphql'\n" "$RUNPOD_API_KEY" \
+  > ~/.runpod/config.toml
+```
+
+Then register the SSH key separately, because `doctor` never got that far:
+
+```bash
+runpodctl ssh add-key --key-file ~/.ssh/id_ed25519.pub
+runpodctl ssh list-keys
+```
+
+Do not run `runpodctl doctor` again until that bug is fixed upstream: it rewrites the config file and
+can empty the key you just wrote.
 
 ## 3. The model
 
