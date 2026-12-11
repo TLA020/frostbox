@@ -83,10 +83,12 @@ requests at once will queue them.
 
 ## opencode
 
-This block works. The field names are the part that costs time, so they are spelled out:
+In `~/.config/opencode/opencode.jsonc`, under the top-level **`providers`** key (plural; the singular
+`provider` is a different, older shape and is silently ignored by this file). The field names are the
+part that costs time, so they are spelled out:
 
 ```jsonc
-"provider": {
+"providers": {
   "frostbox": {
     "name": "Frostbox (Dark-Frost-35B)",
     "package": "@opencode/ai/providers/openai-compatible",
@@ -131,6 +133,11 @@ This block works. The field names are the part that costs time, so they are spel
 
 The provider only works while `make tunnel` is running. Without the tunnel it fails to connect,
 which is the intended failure: there is no public endpoint.
+
+**The block costs nothing and is safe to leave in place.** It is a few lines of local configuration
+that point at a local port; it holds no Runpod credential and creates no resources. With no Pod
+running, a request simply fails to connect. To remove it, delete the `frostbox` entry from
+`providers` and reload opencode.
 
 ## Timeouts
 
