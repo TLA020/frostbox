@@ -5,25 +5,83 @@
 The model is a 35B mixture of experts that activates about 3B parameters per token. That makes it
 cheap to run: the weights are what matter, not the FLOPs.
 
-| GPU | VRAM | Secure price | Fit |
-|---|---:|---:|---|
-| A40 | 48 GB | ~$0.59/h | Default. Everything fits, `DRAFT=1` included. Measured 137 tok/s. |
-| RTX 3090 | 24 GB | ~$0.50/h | Cheapest fit. About 21 GB used, of which 10.7 GB of shard 2 stays on disk. |
-| L40S | 48 GB | ~$1.09/h | Faster, for when the cheaper two are out of stock. |
-| Any 8-16 GB card | 8-16 GB | varies | `PROFILE=hybrid`, experts in system RAM. |
+Prices are Secure cloud, read from the catalog on 11 December 2026. Bandwidth is the vendor figure
+and is what decides token throughput here, because this model is memory-bound, not compute-bound.
+
+| GPU | VRAM | Bandwidth | Secure price | Fit |
+|---|---:|---:|---:|---|
+| RTX A5000 | 24 GB | 768 GB/s | ~$0.27/h | Cheapest fit, 32K context. Often out of stock. |
+| RTX 3090 | 24 GB | 936 GB/s | ~$0.50/h | Same fit, available more often. 32K context. |
+| RTX PRO 4000 Blackwell | 24 GB | 672 GB/s | ~$0.57/h | 32K context. Usually in stock. |
+| A40 | 48 GB | 696 GB/s | ~$0.59/h | Cheapest 48 GB. `DRAFT=1` and 256K fit. Measured 137 tok/s. |
+| RTX A6000 | 48 GB | 768 GB/s | ~$0.69/h | Equivalent to the A40 for this model. |
+| L40S | 48 GB | 864 GB/s | ~$1.09/h | Faster, for when the cheaper ones are out. |
+| RTX 6000 Ada | 48 GB | 960 GB/s | ~$1.09/h | Fastest of the 48 GB cards listed here. |
+| Any 8-16 GB card | 8-16 GB | varies | varies | `PROFILE=hybrid`, experts in system RAM. Slow. |
+
+A 24 GB card only fits the default `CTX=32768`; see the context ladder below. The RTX A5000 is the
+cheapest fit when it exists, and it is the clearest example of why this repo polls: it was the
+original default here, then vanished from `gpu list` for a whole session, which is why the default
+moved to the A40. It is back in the catalog now, mostly without stock.
+
+## Stock, and waiting for it
 
 **Availability is the thing that will actually stop you.** `runpodctl gpu list` returns only the
 stock available at that second, and it turns over fast: in one two-minute window A40, RTX 4090 and
-RTX A4500 disappeared from the list while RTX 3090, L40S and RTX 2000 Ada appeared. Creating a GPU
-that is not currently listed fails with:
+RTX A4500 disappeared from the list while RTX 3090, L40S and RTX 2000 Ada appeared. On 11 December
+an A6000 went from in stock to out of stock between two calls one minute apart. Creating a GPU with
+no stock fails with:
 
 ```
 {"error":"failed to create pod: There are no longer any instances available with the requested specifications. Please refresh and try again."}
 ```
 
 Take that at face value. It is not about the image, the disk or the cloud type: a bad image gives
-`Container image "..." was not found on the registry` with status 422 instead. If the GPU you want
-is missing, poll `gpu list` and create as soon as it reappears; it usually comes back in minutes.
+`Container image "..." was not found on the registry` with status 422 instead.
+
+Two forms of the catalog matter, and the difference is not obvious:
+
+```bash
+runpodctl gpu list --output json                        # only what has stock right now
+runpodctl gpu list --include-unavailable --output json  # the whole catalog, with prices
+```
+
+A card missing from the first looks "gone"; it is usually in the second with `"available": false`.
+`available: true` there is exactly the set the first call returns. That second form is what
+`scripts/gpu.sh` uses, because a price is needed for a card **before** deciding to wait for it.
+
+`stockStatus` is `Low`, `Medium` or `High`, and it is `null` for anything out of stock. Do not read
+it as a quality: almost everything cheap is permanently `Low`, and `Low` creates fine. There is also
+a per-datacenter `dataCenterAvailability` array, which is sometimes present and sometimes absent for
+the same card; `available` is the field worth trusting. A card can be `Low` in the catalog and gone
+by the time the create lands, which is why `make up` retries that one error.
+
+So `make up` never discovers availability by letting `pod create` fail:
+
+1. It reads the catalog once and prices every card in `GPU_PREFERENCE` (a comma separated list,
+   cheapest first; names must match `gpuId` exactly, which `make gpus` prints).
+2. It shows all of them with price, VRAM and stock, plus the **highest** price in the list, and asks.
+   Nothing is created above the price that was on screen; `--yes` approves the whole list.
+3. It then polls the catalog every `GPU_POLL_SECONDS` (30) for up to `GPU_WAIT_MINUTES` (20),
+   logging what it sees and what it is still waiting for, and takes the cheapest card with stock.
+4. If the wait runs out it prints what is missing and exits non-zero, having created nothing.
+5. If stock disappears in the second between the catalog and the create, it logs that, pauses one
+   poll interval and tries again with the time left in the same budget.
+
+```
+== looking for stock
+  wait 16:47:17  pass 1, 1 of 3 GPU types in stock; Testcard out, A40 out; 1m left
+  wait 16:47:27  pass 2, 1 of 3 GPU types in stock; Testcard out, A40 out; 50s left
+  none of your GPUs has stock after 1m: Testcard out, A40 out
+error: nothing from your list came into stock within 1m. Nothing was created.
+```
+
+`GPU_WAIT_MINUTES=0` means do not wait: look once, then fail. `GPU_ID` still overrides the list
+with a single card, and that card is then the only one waited for.
+
+Two ways this fails that are worth recognising: a name that is not in the catalog at all (a typo,
+printed as `no such card in the catalog`) and a card with no price on your cloud (an A40 has no
+Community price), both of which are reported and skipped before anything is created.
 
 The model authors measured **20.86 GiB of VRAM** with 32K context and the vision projector loaded,
 on the command line that does **not** use the standalone MTP head. The 1.86 GiB draft head is opt-in
@@ -35,24 +93,38 @@ That is why `CTX=32768` is the default for a 24 GB card.
 ## A bigger context costs VRAM and prefill time
 
 The KV cache is smaller than a dense model's because only 10 of the 40 layers keep one, and those
-have 2 KV heads of 256 dimensions. **Measured** on an A40 with `-ctk q8_0 -ctv q8_0`: going from
-32K to 128K raised VRAM use from 21,735 to 23,757 MiB, so about **21 KiB per token**.
+have 2 KV heads of 256 dimensions. Three points are **measured** with `nvidia-smi` on an A40
+(46,068 MiB usable) with `-ctk q8_0 -ctv q8_0`; the rest is extrapolation from them. Between 32K
+and 256K the cost is **21 KiB per token**.
 
-| Context | KV cache | Total VRAM | Prefill at ~2,000 tok/s |
-|---:|---:|---:|---:|
-| 32,768 | 0.7 GiB | ~21.2 GiB | under a minute |
-| 131,072 | 2.7 GiB | ~23.2 GiB | about a minute |
-| 262,144 | 5.3 GiB | 26.4 GiB (measured) | about two minutes |
-| 524,288 | 10.5 GiB | ~31 GiB | about four minutes |
-| 1,048,576 | 21 GiB | ~42 GiB | about nine minutes |
+| Context | Total VRAM | Source | Prefill at ~2,000 tok/s |
+|---:|---:|---|---:|
+| 32,768 | 21,735 MiB (21.2 GiB) | measured | under a minute |
+| 131,072 | 23,757 MiB (23.2 GiB) | measured | about a minute |
+| 262,144 | 26,549 MiB (25.9 GiB) | measured | about two minutes |
+| 524,288 | ~32,000 MiB (~31 GiB) | extrapolated | about four minutes |
+| 1,048,576 | ~43,500 MiB (~42 GiB) | extrapolated | about nine minutes |
 
-On a 48 GB card, 32K is wasted. 256K is comfortable. Around 512K you have to watch the compute
-buffers as well, and a full 1M will not fit next to the weights on 46 GB of usable VRAM. The model
-supports 1M natively; this card does not.
+On a 48 GB card, 32K is wasted and 256K is comfortable. The 1M the model supports natively does not
+fit: the extrapolation alone leaves under 3 GiB of the card for compute buffers, which grow with
+context as well, and it failed to load in practice. A 24 GB card fits 32K and nothing beyond it.
 
-To raise it, change `CTX` in the Pod's `/workspace/frostbox/env` and restart `llama-server`, or set
-it before `make up`. Raise the client's own context limit to match, or the client will compact long
-before the server needs to.
+To raise it, set `CTX` before `make up`, or change it in the Pod's `/workspace/frostbox/env` and
+restart `llama-server`. Raise the client's own context limit to match, or the client will compact
+long before the server needs to: in opencode that is `limit.context` on the model, see
+[`harness.md`](harness.md#opencode).
+
+## The API lags; `pod get` is the truth
+
+`runpodctl pod list --all` keeps reporting `runtimeStatus: "initializing"` and
+`uptimeSeconds: null` for minutes after the container is up and `llama-server` is answering, and
+`runpodctl ssh info` lags further still: it will say no container has reported yet while the Pod is
+reachable over SSH. Do not treat either as a signal that something is wrong.
+
+`runpodctl pod get <id> --output json` reflects reality, and it carries `.ssh.ip` and `.ssh.port`
+as soon as the container reports, which is how `make up` finds its way in. The GPU is in `.gpuId`;
+`.gpuTypeId` exists in the schema and is always `null`, so reading it first prints the image name
+under a "gpu" label instead. `make status` uses `pod get` for exactly this reason.
 
 
 ## Image

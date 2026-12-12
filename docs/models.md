@@ -38,8 +38,10 @@ Two practical differences:
 - It ships as one file per build (`Mix-33G` 33.10 GB, `Mix-31G` 30.88 GB) with the chat template and
   MTP head embedded. No separate shard, so `--lazy-mode` and the PLE trick do not apply.
 
-To use it, set `MODEL=orca` and provide `HF_TOKEN`. The two builds fit a 24 GB card at 22.5 GB and
-20.4 GB respectively at 32K context.
+**It is not wired up.** `scripts/bootstrap.sh` pins the Dark-Frost files and their checksums, and
+there is no `MODEL` switch. Using this one means editing that list and the `-m` flag in
+`scripts/serve.sh`, and setting `HF_TOKEN` in `.env` for the gated download. The two builds fit a
+24 GB card at 22.5 GB and 20.4 GB respectively at 32K context.
 
 ## A note on refusal numbers
 

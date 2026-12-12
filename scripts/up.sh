@@ -17,13 +17,10 @@ done
 
 require_key
 for t in runpodctl jq ssh scp; do need "$t"; done
+. "$REPO_DIR/scripts/gpu.sh"
 
-# Runpod's catalog only lists GPUs that are available *right now*, and it churns
-# by the minute: 'gpu list' can drop A40 and gain 3090 two minutes later. A GPU
-# that is not listed fails to create with "There are no longer any instances
-# available with the requested specifications", which is literal, not a bug in
-# the request. RTX A5000, the old default here, is no longer offered at all.
-GPU_ID=${GPU_ID:-"NVIDIA A40"}
+# GPU choice lives in gpu.sh: a preference list, read from the catalog, polled
+# until one of them has stock. GPU_ID still overrides it with a single card.
 GPU_COUNT=${GPU_COUNT:-1}
 CLOUD_TYPE=${CLOUD_TYPE:-SECURE}
 # Two requirements, both hard: glibc >= 2.38 for the prebuilt llama.cpp binaries
@@ -51,28 +48,6 @@ else
   storage="container ${CONTAINER_DISK_GB} GB, nothing kept after 'make down'"
 fi
 
-# Estimate for the confirmation screen. After the Pod exists, `make status`
-# shows the real costPerHr from the API.
-RATE=${RATE_PER_HOUR:-}
-if [ -z "$RATE" ]; then
-  # Secure and Community differ by roughly half, so the cloud matters.
-  case "$GPU_ID:$CLOUD_TYPE" in
-    *A5000*:SECURE)     RATE=0.27 ;;
-    *A5000*:COMMUNITY)  RATE=0.16 ;;
-    *3090*:SECURE)      RATE=0.50 ;;
-    *3090*:COMMUNITY)   RATE=0.22 ;;
-    *A6000*:SECURE)     RATE=0.69 ;;
-    *A6000*:COMMUNITY)  RATE=0.33 ;;
-    *A40*:SECURE)       RATE=0.59 ;;
-    *A40*:COMMUNITY)    RATE=0.35 ;;
-    *4090*:SECURE)      RATE=0.89 ;;
-    *4090*:COMMUNITY)   RATE=0.34 ;;
-    *L40S*:SECURE)      RATE=1.09 ;;
-    *L40S*:COMMUNITY)   RATE=0.79 ;;
-    *)                  RATE=0.50 ;;
-  esac
-fi
-
 API_KEY=$(read_state api_key "")
 if [ -z "$API_KEY" ]; then
   API_KEY=$(openssl rand -hex 24 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(24))')
@@ -93,17 +68,31 @@ if [ -n "$POD" ]; then
 fi
 
 if [ -z "$POD" ]; then
+  step "reading the GPU catalog"
+  gpu_plan "$(gpu_catalog)"
+  ok "$(printf '%s' "$GPU_PLAN_IDS" | grep -c .) usable candidate(s) on $CLOUD_TYPE"
+
   step "what this will cost"
+  if [ -n "${GPU_ID:-}" ]; then
+    printf '  gpu        only this card, because GPU_ID is set:\n'
+  else
+    printf '  gpu        one of these, the cheapest one with stock wins:\n'
+  fi
+  printf '%s' "$GPU_PLAN_TABLE"
+  if [ -n "$GPU_PLAN_SKIPPED" ]; then
+    printf '  skipped\n'
+    printf '%s' "$GPU_PLAN_SKIPPED"
+  fi
   cat <<EOF
-  gpu        $GPU_ID x$GPU_COUNT on $CLOUD_TYPE
-  rate       about \$$RATE per hour
+  ceiling    \$$(gpu_money "$GPU_PLAN_MAX") per hour x$GPU_COUNT on $CLOUD_TYPE: the most this can cost
   storage    $storage
   deadline   ${MAX_HOURS}h, enforced by the guard unless GUARD=0
   context    $CTX tokens, profile $PROFILE
+  stock      wait up to ${GPU_WAIT_MINUTES}m for one of them, checking every ${GPU_POLL_SECONDS}s
 EOF
   if [ "$ASSUME_YES" != "1" ]; then
     [ -t 0 ] || die "no terminal to confirm on. Get a human's approval, then run: make up ARGS=--yes"
-    printf 'Start this Pod? [y/N] '
+    printf 'Start a Pod on these terms? [y/N] '
     read -r answer
     case "$answer" in
       y|Y|yes|YES) ;;
@@ -111,34 +100,60 @@ EOF
     esac
   fi
 
-  step "creating a $GPU_ID on $CLOUD_TYPE"
   vol_args=()
   [ "$VOLUME_GB" -gt 0 ] && vol_args=(--volume-in-gb "$VOLUME_GB")
+  # One budget covers waiting for stock and retrying a create that lost the race.
+  WAIT_UNTIL=$(( $(date +%s) + GPU_WAIT_MINUTES * 60 ))
 
-  # A failed --wait leaves a billable Pod behind, so the id is recovered from
-  # both the error object and a fresh list before anything else can go wrong.
-  set +e
-  runpodctl pod create \
-    --name "$POD_NAME" \
-    --image "$IMAGE" \
-    --gpu-id "$GPU_ID" \
-    --gpu-count "$GPU_COUNT" \
-    --cloud-type "$CLOUD_TYPE" \
-    --container-disk-in-gb "$CONTAINER_DISK_GB" \
-    ${vol_args[@]+"${vol_args[@]}"} \
-    --ports "22/tcp" \
-    --ssh \
-    --wait-for running \
-    --wait-timeout 20m >/dev/null 2>"$STATE_DIR/create.err"
-  RC=$?
-  set -e
-  POD=$(pod_id)
-  if [ "$RC" -ne 0 ]; then
+  while :; do
+    step "looking for stock"
+    PICK=$(gpu_wait_for_stock "$WAIT_UNTIL") ||
+      die "nothing from your list came into stock within ${GPU_WAIT_MINUTES}m. Nothing was created. Run 'make gpus' to see what is available, widen GPU_PREFERENCE, or raise GPU_WAIT_MINUTES."
+    IFS=$'\t' read -r GPU_ID RATE GPU_MEM GPU_STOCK <<<"$PICK"
+    # The human approved a list and a ceiling, not one card, and prices can move
+    # while we wait. Nothing is created above the price that was on screen.
+    [ "$(awk -v a="$RATE" -v b="$GPU_PLAN_MAX" 'BEGIN{print (a<=b)?1:0}')" = "1" ] ||
+      die "$GPU_ID is now \$$(gpu_money "$RATE")/h, over the \$$(gpu_money "$GPU_PLAN_MAX")/h you approved. Nothing created; run 'make up' again to see current prices."
+    ok "$GPU_ID, $GPU_MEM GB, \$$(gpu_money "$RATE")/h, stock $GPU_STOCK"
+
+    step "creating a $GPU_ID on $CLOUD_TYPE"
+    # A failed --wait leaves a billable Pod behind, so the id is recovered from
+    # both the error object and a fresh list before anything else can go wrong.
+    set +e
+    runpodctl pod create \
+      --name "$POD_NAME" \
+      --image "$IMAGE" \
+      --gpu-id "$GPU_ID" \
+      --gpu-count "$GPU_COUNT" \
+      --cloud-type "$CLOUD_TYPE" \
+      --container-disk-in-gb "$CONTAINER_DISK_GB" \
+      ${vol_args[@]+"${vol_args[@]}"} \
+      --ports "22/tcp" \
+      --ssh \
+      --wait-for running \
+      --wait-timeout 20m >/dev/null 2>"$STATE_DIR/create.err"
+    RC=$?
+    set -e
+    POD=$(pod_id)
+    [ "$RC" -eq 0 ] && break
+
     [ -n "$POD" ] || POD=$(jq -r '.id // empty' "$STATE_DIR/create.err" 2>/dev/null || true)
     [ -n "$POD" ] && { save_state pod_id "$POD"; die "create failed but $POD exists; run 'make down' before retrying"; }
+    # Stock can disappear between the catalog read and the create. That is the
+    # one error worth retrying: go back to polling with the time that is left.
+    if grep -qi 'no longer any instances available' "$STATE_DIR/create.err" 2>/dev/null; then
+      LEFT=$(( WAIT_UNTIL - $(date +%s) ))
+      [ "$LEFT" -gt 0 ] ||
+        die "$GPU_ID lost its stock at the create and the ${GPU_WAIT_MINUTES}m wait is used up. Nothing was created."
+      warn "$GPU_ID lost its stock between the catalog and the create; waiting $(gpu_left "$(( LEFT < GPU_POLL_SECONDS ? LEFT : GPU_POLL_SECONDS ))") and looking again"
+      # Without this pause the catalog still says "in stock" and we would hammer
+      # create in a tight loop.
+      sleep "$(( LEFT < GPU_POLL_SECONDS ? LEFT : GPU_POLL_SECONDS ))"
+      continue
+    fi
     sed 's/^/  /' "$STATE_DIR/create.err" >&2 || true
     die "create failed and left nothing behind"
-  fi
+  done
   [ -n "$POD" ] || die "the Pod was created but does not appear in 'runpodctl pod list --all'"
   ok "created $POD"
 fi
@@ -221,6 +236,10 @@ for i in $(seq 1 300); do
   sleep 5
 done
 ok "healthy"
+
+# On the resume path no card was chosen here, so ask the API what it has.
+[ -n "${GPU_ID:-}" ] ||
+  GPU_ID=$(pod_get_json "$POD" | jq -r '.gpuId // "unknown"' 2>/dev/null || printf 'unknown')
 
 cat <<EOF
 

@@ -17,7 +17,8 @@ If you cannot guarantee you will run `make down`, do not run `make up`. Say so i
 
 ## Workflow
 
-1. `make doctor`. If it fails, stop and report what is missing. `docs/getting-started.md` covers the
+1. `make doctor`. If it fails, stop and report what is missing. It also prints which of the GPUs in
+   `GPU_PREFERENCE` have stock, which is read-only and free. `docs/getting-started.md` covers the
    no-account case. Do not install `runpodctl` without asking, and never put an API key on a command
    line.
 2. `make status`. If a Pod is already running, reuse it. Two Pods means two bills.
@@ -32,9 +33,15 @@ If you cannot guarantee you will run `make down`, do not run `make up`. Say so i
 - **No account, no key: stop.** Creating a Runpod account, accepting terms, or completing an email
   sign-in is the human's decision, not yours, because it creates a billing relationship. Point them
   at `docs/getting-started.md` and wait.
-- **Never create a Pod without a human saying yes to the exact GPU and price.** `make up` prints the
-  GPU, the hourly rate, the storage and the deadline, and then asks. Read that to the human and get
-  an explicit answer before using `make up ARGS=--yes`. A different GPU is a different bill.
+- **Never create a Pod without a human saying yes to the price.** `make up` prints every card in
+  `GPU_PREFERENCE` with its price and stock, the highest price of the list, the storage and the
+  deadline, and then asks. Read that list and that ceiling to the human and get an explicit answer
+  before using `make up ARGS=--yes`, which approves the whole list. `make gpus` shows the same
+  prices without creating anything. Changing `GPU_PREFERENCE`, `GPU_ID` or `CLOUD_TYPE` changes the
+  bill, so it needs a new yes.
+- **Waiting is not failing.** If no card has stock, `make up` polls for `GPU_WAIT_MINUTES` and says
+  what it is waiting for. Let it wait. Do not loop on `pod create` yourself, and do not widen
+  `GPU_PREFERENCE` to something dearer without asking.
 - **Never expose port 8080.** No `--ports 8080/http`, no public proxy URL. Reach the server only
   through `make tunnel` on `127.0.0.1`. The proxy is unauthenticated and times out at 100 seconds.
 - **Never print or log `API_KEY`.** It lives in `.env` and `state/`. Both are gitignored. Read it

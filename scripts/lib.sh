@@ -4,11 +4,10 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="$REPO_DIR/state"
-POD_NAME="${POD_NAME:-frostbox}"
-SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 
 # Load .env without overriding anything the caller already set, so that
-# `MAX_HOURS=2 make up` works the way AGENTS.md says it does.
+# `MAX_HOURS=2 make up` works the way AGENTS.md says it does. This runs before
+# the defaults below, or a default would beat the value in .env.
 if [ -f "$REPO_DIR/.env" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|'#'*) continue ;; esac
@@ -18,6 +17,9 @@ if [ -f "$REPO_DIR/.env" ]; then
     eval "export $key=${line#*=}"
   done < "$REPO_DIR/.env"
 fi
+
+POD_NAME="${POD_NAME:-frostbox}"
+SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 ok() { printf '  ok   %s\n' "$*"; }

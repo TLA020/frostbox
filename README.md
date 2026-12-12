@@ -27,25 +27,25 @@ contract and nothing else.
 
 | Setup | Per hour | Notes |
 |---|---:|---|
-| A40 48 GB, Secure | ~$0.59 | Default. Everything fits, including `DRAFT=1`. |
-| RTX 3090 24 GB, Secure | ~$0.50 | Cheapest fit. About 21 GB of VRAM; 10.7 GB stays on disk. |
-| L40S 48 GB, Secure | ~$1.09 | Faster, when the cheaper two are out of stock. |
+| RTX A5000 24 GB, Secure | ~$0.27 | Cheapest fit, when it has stock. 32K context only. |
+| RTX 3090 24 GB, Secure | ~$0.50 | Same fit, more often available. 32K context only. |
+| A40 48 GB, Secure | ~$0.59 | Cheapest 48 GB. Everything fits, `DRAFT=1` and 256K context included. |
+| RTX A6000 48 GB, Secure | ~$0.69 | Equivalent to the A40 here. |
+| L40S 48 GB, Secure | ~$1.09 | Faster, for when the cheaper ones are out. |
 
-Pods bill **per second**. A two-hour session on the default GPU is about $1.20. A Pod you forget to
-stop is about $430 a month.
+Pods bill **per second**. A two-hour session on an A40 is about $1.20. A Pod you forget to stop is
+about $430 a month.
 
-Check availability before you pick, because `runpodctl gpu list` only shows what is in stock **at
-that moment** and the list changes by the minute:
+You do not have to pick one. `GPU_PREFERENCE` in `.env` is a list, cheapest first, and `make up`
+takes the cheapest entry that has stock. `make gpus` prints that list with live prices and stock,
+and every other card over 24 GB, without creating anything.
 
-```bash
-runpodctl gpu list --output json | jq -r '.[] | select(.memoryInGb >= 24)
-  | "\(.gpuId)\t\(.memoryInGb)GB\t$\(.securePricePerHr)/h\t\(.stockStatus)"'
-```
-
-A GPU that is not in that list fails to create with *"There are no longer any instances available
-with the requested specifications"*. That message is literal: it is about stock, not about your
-request or your image. A bad image name gives a different, explicit error instead
-(*"Container image ... was not found on the registry"*).
+Stock is the thing that will actually stop you: `runpodctl gpu list` is a snapshot of what is
+available that second, and it turns over within minutes. Creating a card that has no stock fails
+with *"There are no longer any instances available with the requested specifications"*, which is
+literal: it is about stock, not about your request or your image. So `make up` reads the catalog,
+shows you every candidate with its price and the highest price in the list, and then **waits** for
+one of them (`GPU_WAIT_MINUTES`, 20 by default) instead of giving up.
 
 Two habits that matter more than anything in this repo:
 
@@ -58,19 +58,42 @@ Two habits that matter more than anything in this repo:
 - A Runpod account with a budget limit, and `runpodctl` ([install](https://docs.runpod.io/runpodctl/overview)).
   No account yet? See [`docs/getting-started.md`](docs/getting-started.md).
 - `ssh`, `scp`, `curl`, `jq`, `make`
-- An SSH key registered with Runpod (`runpodctl doctor` does both)
+- An SSH key registered with Runpod: `runpodctl ssh add-key --key-file ~/.ssh/id_ed25519.pub`.
+  `runpodctl doctor` also does it, but it can blank your API key first; see
+  [`docs/getting-started.md`](docs/getting-started.md).
 
-`make doctor` checks all of it and tells you what is missing.
+`make doctor` checks all of it, tells you what is missing, and shows which GPUs have stock. It is
+read-only and free.
 
 ## Quickstart
 
+From a fresh clone, in this order:
+
 ```bash
 git clone <this repo> && cd frostbox
-cp .env.example .env        # put your API key in RUNPOD_API_KEY
-make doctor
-make up                     # 5-10 min the first time, mostly the 30 GB download
-make ui                     # opens the chat UI through an SSH tunnel
+cp .env.example .env               # then put your API key in RUNPOD_API_KEY
+$EDITOR .env
+
+curl -fsSL https://cli.runpod.net | sudo bash   # if you have no runpodctl yet
+ssh-keygen -t ed25519                           # if you have no SSH key yet
+runpodctl ssh add-key --key-file ~/.ssh/id_ed25519.pub
+
+make doctor                        # tools, key, SSH key, and live GPU stock
+make gpus                          # what your list costs and what has stock
+make up                            # asks before it spends anything
+make tunnel                        # in a second terminal, or: make ui
+make status                        # what is running, what it has cost
+make down                          # terminate, stop paying
 ```
+
+`make up` prints every GPU in your list with its price, the highest price of the lot, the deadline
+and the storage, and then asks. Answer `y` and it takes the cheapest one that has stock, waiting up
+to 20 minutes if none of them has any. Nothing is created above the price you saw. `make up
+ARGS=--yes` skips the question and covers the whole list.
+
+The API key needs **Pods: Read and Write** and **Authentication: Read and Write**. Read Only cannot
+create a Pod. See [`docs/getting-started.md`](docs/getting-started.md), which also covers the
+`runpodctl doctor` bug that can blank your key.
 
 The first `make up` downloads llama.cpp and a 30 GB model. That takes about four minutes. With the
 default settings nothing is kept afterwards: `make down` deletes everything and the next session
@@ -78,6 +101,20 @@ downloads again. That is deliberately cheaper than paying for idle storage.
 
 If you are testing several times in a week and would rather not wait, set `VOLUME_GB=60` in `.env`.
 Then `make stop` keeps the model and `make up` resumes in under a minute, for about $12 a month.
+
+## First-time traps
+
+All of these cost someone an afternoon. The scripts handle them; the reasons are written down.
+
+| Trap | What happens | Where |
+|---|---|---|
+| Stock churns by the minute | create fails with "no longer any instances available" | [runpod.md](docs/runpod.md#stock-and-waiting-for-it) |
+| An image with `Cmd: null` | the container exits, sshd never starts, `make up` waits forever | [runpod.md](docs/runpod.md#image) |
+| glibc older than 2.38 | the prebuilt llama.cpp binaries will not start | [runpod.md](docs/runpod.md#image) |
+| `pod list` lags minutes behind | `initializing` and a `null` uptime while the server already answers | [runpod.md](docs/runpod.md#the-api-lags-pod-get-is-the-truth) |
+| A 24 GB card with a big `CTX` | the server dies on load after you are already paying | [runpod.md](docs/runpod.md#a-bigger-context-costs-vram-and-prefill-time) |
+| A client with its own small context | it compacts long before the server needs to | [harness.md](docs/harness.md#context) |
+| `Read Only` API key, or `runpodctl doctor` | cannot create a Pod; `doctor` can blank the key | [getting-started.md](docs/getting-started.md) |
 
 ## The UI and the API
 
@@ -89,10 +126,15 @@ after 100 seconds, which silently truncates long answers.
 Chat UI      http://127.0.0.1:18081
 OpenAI API   http://127.0.0.1:18081/v1
 Model id     Dark-Frost-35B
-Auth         Authorization: Bearer <API_KEY from .env>
+Auth         Authorization: Bearer <the key in state/api_key>
 ```
 
+`state/api_key` is generated by `make up` for `llama-server`; it is not your Runpod key. Set your
+client's own context limit to the same number as `CTX` or it will compact early;
+[`docs/harness.md`](docs/harness.md) has a working opencode provider block.
+
 ```bash
+API_KEY=$(cat state/api_key)
 curl -s http://127.0.0.1:18081/v1/chat/completions \
   -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \
   -d '{"model":"Dark-Frost-35B","messages":[{"role":"user","content":"Zeg hallo in een zin."}]}'
@@ -102,7 +144,8 @@ curl -s http://127.0.0.1:18081/v1/chat/completions \
 
 | Command | What it does |
 |---|---|
-| `make doctor` | Check tooling, key, SSH |
+| `make doctor` | Check tooling, key, SSH, and which of your GPUs have stock |
+| `make gpus` | Prices and live stock, for your list and for the whole catalog |
 | `make up` | Create or resume the Pod, install, serve |
 | `make ui` | SSH tunnel and open the chat UI |
 | `make ssh` | Shell on the Pod |
@@ -116,9 +159,10 @@ curl -s http://127.0.0.1:18081/v1/chat/completions \
 ## Layout
 
 ```
-scripts/     up, down, status, tunnel, bootstrap (on the Pod), serve, bench
-docs/        getting-started.md (no account yet), runpod.md (Pod shape and costs),
-             models.md (quant choices), harness.md (API contract),
+scripts/     up, down, status, gpu (catalog and stock), tunnel,
+             bootstrap (on the Pod), serve, bench, guard
+docs/        getting-started.md (no account yet), runpod.md (Pod shape, stock, costs),
+             models.md (quant choices), harness.md (API contract, opencode provider),
              roadmap.md (warm start, baked image, later work)
 AGENTS.md    operating rules for agents
 ```
