@@ -32,6 +32,9 @@ If you cannot guarantee you will run `make down`, do not run `make up`. Say so i
 - **No account, no key: stop.** Creating a Runpod account, accepting terms, or completing an email
   sign-in is the human's decision, not yours, because it creates a billing relationship. Point them
   at `docs/getting-started.md` and wait.
+- **Never create a Pod without a human saying yes to the exact GPU and price.** `make up` prints the
+  GPU, the hourly rate, the storage and the deadline, and then asks. Read that to the human and get
+  an explicit answer before using `make up ARGS=--yes`. A different GPU is a different bill.
 - **Never expose port 8080.** No `--ports 8080/http`, no public proxy URL. Reach the server only
   through `make tunnel` on `127.0.0.1`. The proxy is unauthenticated and times out at 100 seconds.
 - **Never print or log `API_KEY`.** It lives in `.env` and `state/`. Both are gitignored. Read it

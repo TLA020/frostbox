@@ -59,8 +59,12 @@ make up                     # 5-10 min the first time, mostly the 30 GB download
 make ui                     # opens the chat UI through an SSH tunnel
 ```
 
-The first `make up` downloads llama.cpp and a 30 GB model onto the Pod's persistent volume. Later
-sessions reuse them: `make stop` then `make up` starts serving in under a minute.
+The first `make up` downloads llama.cpp and a 30 GB model. That takes about four minutes. With the
+default settings nothing is kept afterwards: `make down` deletes everything and the next session
+downloads again. That is deliberately cheaper than paying for idle storage.
+
+If you are testing several times in a week and would rather not wait, set `VOLUME_GB=60` in `.env`.
+Then `make stop` keeps the model and `make up` resumes in under a minute, for about $12 a month.
 
 ## The UI and the API
 

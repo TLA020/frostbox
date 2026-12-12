@@ -55,7 +55,18 @@ case "$STATUS" in
     fi
     ;;
   stopped)
-    printf 'The meter is off. The disk is still billed, roughly $0.20/GB/month.\n'
+    DISK=$(read_state container_disk_gb "50")
+    VOL=$(read_state volume_gb "0")
+    printf 'The meter is off, but storage is still billed:\n'
+    printf '  container %s GB  about $%s/month\n' "$DISK" "$(awk -v g="$DISK" 'BEGIN{printf "%.0f", g*0.10}')"
+    if [ "${VOL:-0}" -gt 0 ]; then
+      printf '  volume    %s GB  about $%s/month\n' "$VOL" "$(awk -v g="$VOL" 'BEGIN{printf "%.0f", g*0.20}')"
+    else
+      printf '  no volume. Re-downloading costs a few minutes, not dollars.\n'
+    fi
+    ;;
+  initializing)
+    printf 'Still starting. Nothing to check yet; poll again in a minute.\n'
     ;;
   *)
     printf 'Unexpected state. Check the console before assuming nothing is billed.\n'

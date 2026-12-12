@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Install llama.cpp and the model on the Pod, then start serve.sh.
-# Runs ON the Pod. Idempotent: skips whatever is already there.
+# Runs ON the Pod. Idempotent: skips whatever is already there and validated.
 # All output goes to /workspace/frostbox/bootstrap.log, which `make logs` reads.
 set -euo pipefail
 
 ROOT=/workspace/frostbox
 MODEL_DIR=$ROOT/models
 LLAMA_DIR=$ROOT/llama.cpp
-mkdir -p "$MODEL_DIR" "$LLAMA_DIR"
+mkdir -p "$MODEL_DIR" "$LLAMA_DIR" || {
+  echo "cannot create $ROOT; is /workspace writable?" >&2
+  exit 1
+}
 exec >>"$ROOT/bootstrap.log" 2>&1
 
 # shellcheck source=/dev/null
@@ -18,17 +21,42 @@ PROFILE=${PROFILE:-full}
 LLAMA_TAG=${LLAMA_TAG:-b13145}
 
 say() { printf '[bootstrap] %s\n' "$*"; }
-say "start $(date -Is) profile=$PROFILE ctx=$CTX mtp=$MTP_DEPTH"
+say "start $(date -Is) profile=$PROFILE ctx=$CTX mtp=$MTP_DEPTH tag=$LLAMA_TAG"
 
-for t in curl tar jq; do
-  command -v "$t" >/dev/null && continue
-  apt-get update -qq >/dev/null 2>&1 || true
-  apt-get install -y -qq curl tar jq >/dev/null 2>&1
+# --- tooling -------------------------------------------------------------
+missing=""
+for t in curl tar jq sha256sum pgrep awk; do
+  command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
 done
+if [ -n "$missing" ]; then
+  say "installing:$missing"
+  apt-get update -qq
+  # shellcheck disable=SC2086
+  apt-get install -y -qq curl tar jq coreutils procps gawk >/dev/null
+  for t in curl tar jq sha256sum pgrep awk; do
+    command -v "$t" >/dev/null 2>&1 || { say "still missing: $t"; exit 1; }
+  done
+fi
+
+# --- the release binaries need glibc 2.38; fail fast on the wrong image ---
+if command -v ldd >/dev/null 2>&1; then
+  have=$(ldd --version 2>/dev/null | head -n1 | grep -oE '[0-9]+\.[0-9]+$' || true)
+  if [ -n "$have" ]; then
+    say "glibc $have"
+    if [ "$(printf '%s\n2.38\n' "$have" | sort -V | head -n1)" != "2.38" ]; then
+      say "glibc $have is too old for the prebuilt binaries (need 2.38)."
+      say "Use IMAGE=nvidia/cuda:12.8.1-runtime-ubuntu24.04 (the default) and recreate the Pod."
+      exit 1
+    fi
+  fi
+fi
+
 command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | sed 's/^/[bootstrap] gpu /'
 
 # --- llama.cpp: prebuilt CUDA binaries, checked against the release digest ---
-if [ ! -x "$LLAMA_DIR/bin/llama-server" ]; then
+# The tarball is llama-<tag>/ with the binaries at its root, so --strip-components=1
+# drops them straight into $LLAMA_DIR. There is no bin/.
+if [ ! -x "$LLAMA_DIR/llama-server" ]; then
   say "fetching llama.cpp $LLAMA_TAG"
   asset="llama-$LLAMA_TAG-bin-ubuntu-cuda-12.8-x64.tar.gz"
   url="https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_TAG/$asset"
@@ -50,7 +78,7 @@ if [ ! -x "$LLAMA_DIR/bin/llama-server" ]; then
   tar xzf "$ROOT/$asset" -C "$LLAMA_DIR" --strip-components=1
   rm -f "$ROOT/$asset"
 fi
-"$LLAMA_DIR/bin/llama-server" --version 2>&1 | tail -n1 | sed 's/^/[bootstrap] /'
+"$LLAMA_DIR/llama-server" --version 2>&1 | tail -n1 | sed 's/^/[bootstrap] /'
 
 # --- model: two GGUF shards, the optional MTP head, and the vision projector ---
 DL="https://huggingface.co/Blackfrost-AI/Dark-Frost-35B-GGUF/resolve/main"
@@ -60,26 +88,45 @@ files=(
   "MTP/mtp-Dark-Frost-35B-Q8_0.gguf:3550508fbbacd20d545a2d4f0b36125253aa27564b7f9ac799962400469ac65a"
   "mmproj-BF16.gguf:52b119b2618787a72ace354e7856ee72fa03f202f3994f9acaffe75128b74c5a"
 )
-for entry in "${files[@]}"; do
-  path=${entry%:*}; want=${entry##*:}
-  out="$MODEL_DIR/$(basename "$path")"
+hf_auth=()
+[ -n "${HF_TOKEN:-}" ] && hf_auth=(-H "Authorization: Bearer $HF_TOKEN")
+
+# One file at a time was the slowest part of a cold start: four connections pull
+# the same 32 GiB noticeably faster than one. Each file resumes and is checked
+# on its own, so a failure is isolated.
+fetch_one() {
+  local path=$1 want=$2 out=$3 got
   if [ -f "$out" ] && [ "$(sha256sum "$out" | cut -d' ' -f1)" = "$want" ]; then
     say "have $(basename "$out")"
-    continue
+    return 0
   fi
-  say "downloading $(basename "$path")"
-  auth=()
-  [ -n "${HF_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $HF_TOKEN")
-  curl -fL --retry 5 --retry-delay 5 -C - "${auth[@]}" -o "$out" "$DL/$path"
+  say "fetch $path"
+  if ! curl -fL -sS --retry 5 --retry-delay 5 -C - "${hf_auth[@]}" -o "$out" "$DL/$path"; then
+    say "curl failed on $path"
+    return 1
+  fi
   got=$(sha256sum "$out" | cut -d' ' -f1)
   if [ "$got" != "$want" ]; then
-    say "checksum mismatch on $(basename "$out"): want $want got $got"
+    say "checksum mismatch on $path: want $want got $got"
     say "if this was a 401, the repo is gated for your account; set HF_TOKEN in .env"
-    exit 1
+    return 1
   fi
-done
+  say "done $(basename "$out")"
+}
 
-# --- start ---
+say "fetching the model (${#files[@]} files, parallel)"
+pids=(); failed=0
+for entry in "${files[@]}"; do
+  path=${entry%:*}; want=${entry##*:}
+  fetch_one "$path" "$want" "$MODEL_DIR/$(basename "$path")" &
+  pids+=($!)
+done
+for p in "${pids[@]}"; do wait "$p" || failed=1; done
+[ "$failed" -eq 0 ] || { say "one or more downloads failed"; exit 1; }
+say "model complete"
+du -sh "$MODEL_DIR" | sed 's/^/[bootstrap] /'
+
+# --- start ---------------------------------------------------------------
 if pgrep -f 'llama-server' >/dev/null; then
   say "llama-server already running"
   exit 0

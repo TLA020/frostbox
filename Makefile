@@ -11,8 +11,8 @@ doctor: ## Check tools, key and SSH before spending anything
 key: ## Replace the Runpod API key (or: make key FILE=/path/to/key.txt)
 	@scripts/set-key.sh $(FILE)
 
-up: ## Rent a GPU (or resume), install, download the model, start serving
-	@scripts/up.sh
+up: ## Rent a GPU (or resume). Asks first; `make up ARGS=--yes` skips the prompt
+	@scripts/up.sh $(ARGS)
 
 ui: ## Open the chat UI in a browser, through an SSH tunnel
 	@LOCAL_PORT=$${LOCAL_PORT:-18081}; \
