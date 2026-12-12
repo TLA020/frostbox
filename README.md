@@ -105,7 +105,8 @@ curl -s http://127.0.0.1:18081/v1/chat/completions \
 ```
 scripts/     up, down, status, tunnel, bootstrap (on the Pod), serve, bench
 docs/        getting-started.md (no account yet), runpod.md (Pod shape and costs),
-             models.md (quant choices), harness.md (API contract)
+             models.md (quant choices), harness.md (API contract),
+             roadmap.md (warm start, baked image, later work)
 AGENTS.md    operating rules for agents
 ```
 

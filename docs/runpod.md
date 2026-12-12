@@ -41,6 +41,9 @@ The default is **no volume**. The model lives on the container disk, `make down`
 nothing is billed between sessions. A cold start costs about four minutes of download instead of
 money. That is the right trade for occasional testing.
 
+Want a warm start instead? See [`roadmap.md`](roadmap.md). For this model an image with the weights
+baked in beats a network volume, because the PLE shard is read from disk on every token.
+
 `VOLUME_GB=0` (default) means:
 
 - `make down` deletes the Pod and everything on it, and billing stops completely.
