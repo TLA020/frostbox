@@ -156,6 +156,11 @@ curl -s http://127.0.0.1:18081/v1/chat/completions \
 | `make down` | **Terminate** the Pod and delete the disk |
 | `make guard` | Terminate when the deadline set by `make up` passes |
 
+## Contributing
+
+No branch protection here, so it is an agreement rather than a rule: branch, pull request, no
+pushes to `master`. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the details, including the money rules.
+
 ## Layout
 
 ```
