@@ -17,7 +17,7 @@ and is what decides token throughput here, because this model is memory-bound, n
 | RTX A6000 | 48 GB | 768 GB/s | ~$0.69/h | Equivalent to the A40 for this model. |
 | L40S | 48 GB | 864 GB/s | ~$1.09/h | Faster, for when the cheaper ones are out. |
 | RTX 6000 Ada | 48 GB | 960 GB/s | ~$1.09/h | Fastest of the 48 GB cards listed here. |
-| Any 8-16 GB card | 8-16 GB | varies | varies | `PROFILE=hybrid`, experts in system RAM. Slow. |
+| Any 4-8 GB card | 4-8 GB | varies | varies | `PROFILE=hybrid`, experts in system RAM. Slow, and the authors measured 3.37 GiB at 16K, not at 32K. |
 
 A 24 GB card only fits the default `CTX=32768`; see the context ladder below. The RTX A5000 is the
 cheapest fit when it exists, and it is the clearest example of why this repo polls: it was the
@@ -86,7 +86,8 @@ Community price), both of which are reported and skipped before anything is crea
 The model authors measured **20.86 GiB of VRAM** with 32K context and the vision projector loaded,
 on the command line that does **not** use the standalone MTP head. The 1.86 GiB draft head is opt-in
 (`DRAFT=1`) for exactly that reason: on a 24 GB card it does not fit. The MTP head built into shard 1
-is used either way and costs nothing extra.
+is used either way. It needs no extra weights on disk, but it does create a second llama.cpp
+context, so it is not free; the VRAM figure below was measured without `--spec-type`.
 
 That is why `CTX=32768` is the default for a 24 GB card.
 
@@ -194,11 +195,13 @@ baked in beats a network volume, because the PLE shard is read from disk on ever
 
 Set `VOLUME_GB=60` if you test several times in a week:
 
-- `make stop` keeps a volume of 60 GB at about $0.20/GB/month, so roughly $12/month.
+- `make stop` keeps a volume of 60 GB at about $0.20/GB/month, roughly $12/month, and the 60 GB
+  container disk keeps billing at about $0.10/GB/month, roughly $6. Together about $18/month.
 - `make up` then resumes in about a minute.
 - `make down` still deletes it, so the volume is never a surprise on the bill.
 
-The model is two GGUF shards plus an MTP head and a vision projector, about 32 GiB in total. The PLE
+The model is two GGUF shards plus a vision projector, 30.7 GiB in total. The optional standalone
+MTP head adds 1.86 GiB. The PLE
 shard (10.7 GiB) is **read from disk while generating**, not held in memory, which is why the storage
 should be fast local disk and not a network volume.
 
@@ -210,5 +213,5 @@ should be fast local disk and not a network volume.
 | Container disk, 60 GB | ~$0.10/GB/month | while the Pod exists |
 | Volume, if you set one | ~$0.20/GB/month | while it exists, running or not |
 
-Billing is per second. A four-hour session with no volume is about one euro, and `make down` takes it
+Billing is per second. A four-hour session on an A40 with no volume is about $2.36, and `make down` takes it
 to zero.

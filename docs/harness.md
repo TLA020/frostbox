@@ -119,8 +119,10 @@ spelled out:
 }
 ```
 
-- The credentials live in **`settings`**, as `baseURL` and `apiKey`. `options.apiKey` is a different
-  provider shape and is ignored here, which shows up as a 401 from `llama-server`.
+- The credentials live in **`settings`**, as `baseURL` and `apiKey`. `options.apiKey` belongs to the
+  deprecated singular `provider` shape, and `providers` rejects unknown fields, so a block that uses
+  `options` here is a schema violation: the provider does not load at all. It does not reach
+  `llama-server`, so it does not show up as a 401 either.
 - `apiKey` is the `llama-server` key in `state/api_key`, written by `make up`. It is not your Runpod
   key. Without a key the request is refused; with the wrong one you get 401.
 - `modelID` must be `Dark-Frost-35B`, the `--alias` the server runs with. The key above it
@@ -132,6 +134,10 @@ spelled out:
 - The `off` variant uses `chat_template_kwargs.enable_thinking: false`. Do not put
   `reasoning_effort: "off"` inside `chat_template_kwargs`: this template rejects it as conflicting
   with `enable_thinking`.
+
+The built-in chat UI at `http://127.0.0.1:18081` asks for an API key before it will talk to the
+server, because `serve.sh` starts `llama-server` with `--api-key-file`. Use the value in
+`state/api_key`. The OpenAI endpoints need the same value in an `Authorization: Bearer` header.
 
 The provider only works while `make tunnel` is running. Without the tunnel it fails to connect,
 which is the intended failure: there is no public endpoint.

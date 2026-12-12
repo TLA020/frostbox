@@ -9,17 +9,19 @@ make ui      # chat at http://127.0.0.1:18081
 make down    # terminate, stop paying
 ```
 
-Nothing is exposed to the internet. The model is reached through an SSH tunnel, and the Pod stops
-itself if you walk away.
+The model is reachable **only** through an SSH tunnel on your own machine: port 8080 is never
+published. SSH itself is open on the Pod, because that is how the install and the tunnel work. A
+guard on your laptop terminates the Pod at the deadline, so also set a budget limit on Runpod in case
+that laptop goes away.
 
 ## At a glance
 
 | | |
 |---|---|
 | Model | Dark-Frost-35B, 35B parameters with about 3B active per token (MoE) |
-| Speed | **137 tok/s** generation on an A40, measured with `make bench` |
-| Memory | ~21 GB of VRAM at 32K context, ~26.4 GB at 256K |
-| Cost | from **$0.27/hour**; a two-hour session is about $1.20 |
+| Speed | **~137 tok/s** on an A40 at 32K context, from one `make bench` run with ~70% MTP drafts accepted. Your number will differ; `make bench` prints it. |
+| Memory | 21.7 GiB of VRAM at 32K, 25.9 GiB at 256K, as reported by `nvidia-smi` |
+| Cost | from **$0.27/hour** for a 24 GB card; a two-hour A40 session is about $1.20 |
 | Context | 32K by default, 256K verified on 48 GB, 1M is what the model supports |
 | License | Apache-2.0; no weights in this repo |
 
@@ -37,25 +39,29 @@ From a fresh clone, in this order. Skip the steps you have already done.
 ```bash
 git clone <this repo> && cd frostbox
 
-# 1. Your Runpod key, with Pods Read+Write and Authentication Read+Write.
-cp .env.example .env && $EDITOR .env
-
-# 2. Tooling and an SSH key Runpod knows about.
+# 1. Tooling.
 curl -fsSL https://cli.runpod.net | sudo bash     # if runpodctl is missing
+
+# 2. Your Runpod key, with Pods Read+Write and Authentication Read+Write.
+#    Writes .env and ~/.runpod/config.toml, and checks it against the API.
+make key
+
+# 3. An SSH key Runpod knows about. Needs step 2 first: runpodctl reads the key
+#    from the config file, or from RUNPOD_API_KEY.
 ssh-keygen -t ed25519                             # if you have no key
 runpodctl ssh add-key --key-file ~/.ssh/id_ed25519.pub
 
-# 3. Check everything. Read-only and free.
+# 4. Check everything. Read-only and free.
 make doctor
 make gpus
 
-# 4. Go. It prints the GPU, the price and the deadline, then asks.
+# 5. Go. It prints the GPU, the price and the deadline, then asks.
 make up
 
-# 5. Talk to it, in a second terminal.
+# 6. Talk to it, in a second terminal.
 make tunnel        # or: make ui to open a browser
 
-# 6. When you are done.
+# 7. When you are done.
 make status
 make down
 ```
@@ -96,12 +102,12 @@ Two habits that matter more than anything here:
 ## Requirements
 
 - A Runpod account with a budget limit, and [`runpodctl`](https://docs.runpod.io/runpodctl/overview)
-- `ssh`, `scp`, `curl`, `jq`, `make`
+- `ssh`, `scp`, `curl`, `jq`, `python3`, `make`
 - An SSH key registered with Runpod: `runpodctl ssh add-key --key-file ~/.ssh/id_ed25519.pub`
 
-`make doctor` checks all of it and shows which of your GPUs have stock. Run `runpodctl doctor` only if
-you accept that its GraphQL check can blank your API key; [`docs/getting-started.md`](docs/getting-started.md)
-has the fix and `make key` writes it correctly.
+`make doctor` checks all of that, including whether Runpod actually knows your key, and shows which of
+your GPUs have stock. `make key` writes the API key without repeating the `runpodctl doctor` bug that
+can blank it.
 
 ## The endpoint
 
@@ -145,14 +151,16 @@ curl -s http://127.0.0.1:18081/v1/chat/completions \
 | `make down` | **Terminate** the Pod and delete the disk |
 | `make guard` | Terminate when the deadline set by `make up` passes |
 
-The first `make up` downloads llama.cpp and a 33 GB model, about four minutes. By default nothing is
+The first `make up` downloads llama.cpp and a 30.7 GiB model, about four minutes. By default nothing is
 kept afterwards, so the next session downloads again. If you test several times a week, set
-`VOLUME_GB=60` and `make stop` keeps the model for about $12 a month.
+`VOLUME_GB=60` and `make stop` keeps the model for about $18 a month: $12 for the volume plus about
+$6 for the container disk, which is still billed while the Pod exists.
 
 ## Changing the context
 
 `CTX=32768` by default. On a 48 GB card it is worth raising: the KV cache is about 21 KiB per token,
-so 256K costs 5.3 GiB and was measured at 26.4 GiB of 46 GB in total.
+so 256K is 5.3 GiB of cache, 4.6 GiB more than 32K, and was measured at 26,549 MiB of 46,068 MiB
+(nvidia-smi units) in total.
 
 Change `CTX` in the Pod's `/workspace/frostbox/env` and restart `llama-server`, or set it before
 `make up`. Raise your client's limit to match. [`docs/runpod.md`](docs/runpod.md) has the full table.
@@ -187,8 +195,8 @@ why the storage should be local disk.
 ## Layout
 
 ```
-scripts/     up, down, status, gpu (catalog and stock), tunnel,
-             bootstrap (on the Pod), serve, bench, guard, key
+scripts/     up, down, status, gpu (catalog and stock), ssh (tunnel, shell, run),
+             bootstrap (on the Pod), serve, bench, guard, key, doctor, lib
 docs/        getting-started.md  no account yet, first ten minutes
              runpod.md           Pod shape, stock, costs, context
              models.md           quant choices and the alternatives

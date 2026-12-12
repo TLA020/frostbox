@@ -16,12 +16,12 @@ API=https://api.runpod.io/v2/pods
 SRC=${1:-}
 
 if [ -n "$SRC" ]; then
-  [ -r "$SRC" ] || die "kan $SRC niet lezen"
+  [ -r "$SRC" ] || die "cannot read $SRC"
   KEY=$(cat "$SRC")
 elif [ ! -t 0 ]; then
   KEY=$(cat)
 else
-  printf 'Nieuwe Runpod API key (wordt niet getoond): '
+  printf 'New Runpod API key (not echoed): '
   IFS= read -rs KEY || true
   printf '\n'
 fi
@@ -32,38 +32,38 @@ RAW_LEN=${#KEY}
 KEY=$(printf '%s' "$KEY" | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z~]//g' | tr -d '[:space:]')
 KEY_LEN=${#KEY}
 
-[ -n "$KEY" ] || die "lege key, niets gewijzigd"
+[ -n "$KEY" ] || die "empty key, nothing changed"
 if [ "$RAW_LEN" -ne "$KEY_LEN" ]; then
-  warn "invoer opgeschoond: $RAW_LEN tekens ontvangen, $KEY_LEN over. De escape-tekens en witruimte zijn verwijderd."
+  warn "input cleaned: $RAW_LEN characters received, $KEY_LEN left. Escape codes and whitespace removed."
 fi
 case "$KEY" in
   rpa_*) ;;
-  *) warn "deze key begint niet met rpa_; ongewoon, maar ik test hem gewoon" ;;
+  *) warn "this key does not start with rpa_; unusual, testing it anyway" ;;
 esac
 
 # Validate first. Writing first and testing after is how a bad paste wipes the
 # key that was working.
-step "de key testen ($KEY_LEN tekens)"
+step "testing the key ($KEY_LEN characters)"
 code=$(curl -s -o "$STATE_DIR/keycheck.out" -w '%{http_code}' --max-time 30 \
          -H "Authorization: Bearer $KEY" "$API" || echo 000)
 case "$code" in
   200)
-    ok "de API accepteert deze key"
+    ok "the API accepts this key"
     ;;
   401)
     sed 's/^/  /' "$STATE_DIR/keycheck.out" 2>/dev/null || true
-    die "key onbekend bij Runpod (401). Meestal: niet volledig gekopieerd, uitgezet met de toggle, of verlopen. Niets gewijzigd."
+    die "Runpod does not know this key (401). Usually: not copied in full, switched off with the toggle, or expired. Nothing changed."
     ;;
   403)
     sed 's/^/  /' "$STATE_DIR/keycheck.out" 2>/dev/null || true
-    die "key is geldig maar mist de permissie Pods Read (403). Zet die aan op de credentials-pagina. Niets gewijzigd."
+    die "the key is valid but lacks Pods Read (403). Enable it on the credentials page. Nothing changed."
     ;;
   000)
-    die "kon de Runpod API niet bereiken. Niets gewijzigd."
+    die "could not reach the Runpod API. Nothing changed."
     ;;
   *)
     sed 's/^/  /' "$STATE_DIR/keycheck.out" 2>/dev/null || true
-    die "onverwacht antwoord van de API (HTTP $code). Niets gewijzigd."
+    die "unexpected answer from the API (HTTP $code). Nothing changed."
     ;;
 esac
 rm -f "$STATE_DIR/keycheck.out"
@@ -101,8 +101,8 @@ unset KEY
 #    key from .env at startup, and runpodctl prefers that env var over the file.
 unset RUNPOD_API_KEY
 if runpodctl pod list --all --output json >/dev/null 2>&1; then
-  ok "opgeslagen in .env en ~/.runpod/config.toml; de CLI gebruikt hem"
+  ok "stored in .env and ~/.runpod/config.toml; the CLI uses it"
 else
-  warn "opgeslagen, maar de CLI krijgt geen antwoord. Draai 'make doctor' voor de details."
+  warn "stored, but the CLI gets no answer. Run 'make doctor' for details."
   exit 1
 fi

@@ -31,8 +31,8 @@ ssh: ## Shell on the Pod
 status: ## Pod state, uptime, real hourly rate, time left
 	@scripts/status.sh
 
-logs: ## Tail the server log on the Pod
-	@scripts/ssh.sh run 'tail -n 80 /workspace/frostbox/serve.log'
+logs: ## Tail the bootstrap log and the server log on the Pod
+	@scripts/ssh.sh run 'echo "--- bootstrap ---"; tail -n 30 /workspace/frostbox/bootstrap.log 2>/dev/null; echo; echo "--- serve ---"; tail -n 50 /workspace/frostbox/serve.log 2>/dev/null'
 
 bench: ## Tokens per second, measured on the Pod
 	@scripts/bench.sh

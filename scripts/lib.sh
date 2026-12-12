@@ -26,7 +26,13 @@ ok() { printf '  ok   %s\n' "$*"; }
 warn() { printf '  warn %s\n' "$*" >&2; }
 step() { printf '\n== %s\n' "$*"; }
 
-need() { command -v "$1" >/dev/null 2>&1 || die "$1 is not installed"; }
+need() {
+  local t bad=0
+  for t in "$@"; do
+    command -v "$t" >/dev/null 2>&1 || { warn "$t is not installed"; bad=1; }
+  done
+  [ "$bad" -eq 0 ] || die "install the tools listed above"
+}
 
 mkdir -p "$STATE_DIR"
 

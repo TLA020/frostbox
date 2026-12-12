@@ -64,6 +64,22 @@ if [ -n "$POD" ]; then
     POD=""
   else
     ok "found $POD ($STATUS)"
+    case "$STATUS" in
+      running|initializing) ;;
+      stopped)
+        # Without this, 'make up' after 'make stop' waited for a Pod that was
+        # never going to start by itself.
+        step "starting $POD"
+        runpodctl pod start "$POD" >/dev/null || die "could not start $POD"
+        ;;
+      error)
+        die "$POD is in the error state; run 'make down' and then 'make up'"
+        ;;
+      *)
+        warn "unexpected state $STATUS; trying to start it"
+        runpodctl pod start "$POD" >/dev/null || die "could not start $POD"
+        ;;
+    esac
   fi
 fi
 
