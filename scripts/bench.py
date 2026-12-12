@@ -10,6 +10,7 @@ The long prompt is about 14K tokens, which is the realistic case for an agent.
 
 import argparse
 import json
+import os
 import urllib.request
 
 
@@ -39,7 +40,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8080")
     parser.add_argument("--model", default="Dark-Frost-35B")
-    parser.add_argument("--api-key", default="")
+    parser.add_argument("--api-key", default=os.environ.get("API_KEY", ""))
     parser.add_argument("--samples", type=int, default=400)
     args = parser.parse_args()
 

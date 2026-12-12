@@ -5,6 +5,9 @@ set -euo pipefail
 ROOT=/workspace/frostbox
 MODELS=$ROOT/models
 LLAMA=$ROOT/llama.cpp/bin/llama-server
+# Everything, including the API key, comes from the env file on the Pod, so no
+# secret ever appears in a process list.
+[ -f "$ROOT/env" ] && . "$ROOT/env"
 CTX=${CTX:-32768}
 MTP_DEPTH=${MTP_DEPTH:-2}
 PROFILE=${PROFILE:-full}
@@ -44,6 +47,11 @@ else
   args+=(-ngl 99)
 fi
 
-[ -n "$API_KEY" ] && args+=(--api-key "$API_KEY")
+[ -n "$API_KEY" ] && {
+  # --api-key-file keeps the key out of argv, where 'ps' would show it.
+  printf '%s\n' "$API_KEY" > "$ROOT/api_key"
+  chmod 600 "$ROOT/api_key"
+  args+=(--api-key-file "$ROOT/api_key")
+}
 
 exec "$LLAMA" "${args[@]}"

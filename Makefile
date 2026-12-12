@@ -1,6 +1,3 @@
--include .env
-export
-
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 .PHONY: help doctor up ui tunnel ssh status logs bench guard stop down fmt

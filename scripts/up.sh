@@ -29,12 +29,19 @@ step "looking for an existing Pod named $POD_NAME"
 POD=$(resolve_pod)
 if [ -n "$POD" ]; then
   STATUS=$(pod_status "$POD")
-  ok "found $POD ($STATUS)"
-  if [ "$STATUS" != "running" ] && [ "$STATUS" != "initializing" ]; then
-    step "starting $POD"
-    runpodctl pod start "$POD" >/dev/null || die "could not start $POD"
+  if [ "$STATUS" = "MISSING" ]; then
+    warn "state points at $POD, which no longer exists; forgetting it"
+    clear_state
+    POD=""
+  else
+    ok "found $POD ($STATUS)"
+    if [ "$STATUS" != "running" ] && [ "$STATUS" != "initializing" ]; then
+      step "starting $POD"
+      runpodctl pod start "$POD" >/dev/null || die "could not start $POD"
+    fi
   fi
-else
+fi
+if [ -z "$POD" ]; then
   step "creating a $GPU_ID on $CLOUD_TYPE"
   # A failed --wait leaves a billable Pod behind, so the id is recovered from
   # both the error object and a fresh list before anything else can go wrong.
@@ -55,6 +62,9 @@ else
   set -e
   POD=$(pod_id)
   if [ "$RC" -ne 0 ]; then
+    # The error object carries the id when --wait timed out, so a half-made Pod
+    # is never left without a handle.
+    [ -n "$POD" ] || POD=$(jq -r '.id // empty' "$STATE_DIR/create.err" 2>/dev/null || true)
     [ -n "$POD" ] && { save_state pod_id "$POD"; die "create failed but $POD exists; run 'make down' before retrying"; }
     sed 's/^/  /' "$STATE_DIR/create.err" >&2 || true
     die "create failed and left nothing behind"

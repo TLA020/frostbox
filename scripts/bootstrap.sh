@@ -86,9 +86,9 @@ if pgrep -f 'llama-server' >/dev/null; then
 fi
 say "starting the server"
 cd "$ROOT"
-# The API key is read from the env file on the Pod, never passed on a command line.
-setsid env CTX="$CTX" MTP_DEPTH="$MTP_DEPTH" PROFILE="$PROFILE" API_KEY="${API_KEY:-}" \
-  bash scripts/serve.sh >> serve.log 2>&1 < /dev/null &
+# serve.sh reads CTX, PROFILE and API_KEY from ./env itself, so nothing secret
+# is passed on this command line.
+setsid bash scripts/serve.sh >> serve.log 2>&1 < /dev/null &
 
 for _ in $(seq 1 120); do
   curl -sf -o /dev/null http://127.0.0.1:8080/health && { say "healthy"; exit 0; }

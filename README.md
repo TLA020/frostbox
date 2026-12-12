@@ -93,7 +93,7 @@ curl -s http://127.0.0.1:18081/v1/chat/completions \
 | `make bench` | Throughput test, measured on the Pod itself |
 | `make stop` | Stop the Pod, keep the disk |
 | `make down` | **Terminate** the Pod and delete the disk |
-| `make guard MAX_HOURS=4` | Terminate automatically at the deadline |
+| `make guard` | Terminate when the deadline set by `make up` passes |
 
 ## Layout
 
