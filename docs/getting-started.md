@@ -90,13 +90,21 @@ can empty the key you just wrote.
 ### Rotating a key later
 
 ```bash
-make key
+make key                          # type or paste at the prompt
+make key FILE=/path/to/key.txt    # safer: paste into an editor, save, point at the file
 ```
 
-It asks for the key without echoing it, checks it against the API **before writing anything**, and
-only then writes both `~/.runpod/config.toml` and `.env` (`0600`). A typo or a disabled key changes
-nothing. The check reports the difference between a key Runpod does not know (401) and a key that
-exists but lacks Pods Read (403), because those need different fixes.
+Both forms are safe. The script strips bracketed-paste escapes and whitespace before anything else,
+checks the key against the API **before writing**, and only then writes `~/.runpod/config.toml` and
+`.env` (`0600`). A typo or a disabled key changes nothing.
+
+If the prompt keeps failing, use the file form. Terminals wrap pasted text in `ESC[200~` and
+`ESC[201~`; older versions of this script did not strip those, so the API saw a key with six extra
+bytes and answered 401. The script now reports when it had to clean the input, so you can see that
+it happened rather than guessing.
+
+The check separates a key Runpod does not know (401) from a key that exists but lacks Pods Read
+(403), because those need different fixes.
 
 ## 3. The model
 
