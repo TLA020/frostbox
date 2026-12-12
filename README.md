@@ -27,7 +27,7 @@ contract and nothing else.
 
 | Setup | Per hour | Notes |
 |---|---:|---|
-| RTX A5000 24 GB, Secure | ~$0.27 | Default. Fits the model fully in VRAM. |
+| RTX A5000 24 GB, Secure | ~$0.27 | Default. About 21 GB of VRAM; 10.7 GB stays on disk. |
 | RTX 3090 24 GB, Secure | ~$0.50 | Faster memory, more bandwidth. |
 | RTX A5000 24 GB, Community | ~$0.16 | Cheaper, but SSH may not be reachable. |
 

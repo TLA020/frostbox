@@ -85,8 +85,12 @@ DL="https://huggingface.co/Blackfrost-AI/Dark-Frost-35B-GGUF/resolve/main"
 files=(
   "UD-IQ4_XS/Dark-Frost-35B-UD-IQ4_XS-00001-of-00002.gguf:fca4bdf9fb3cc5c8a52c1672ff2067f24a8974e5bf299ee8e5d7589355ea6c34"
   "UD-IQ4_XS/Dark-Frost-35B-UD-IQ4_XS-00002-of-00002.gguf:d9ec6054a68d5a9b54b9607ac06d26a49c95a59f173cdcc43545b3b11f1e106f"
-  "MTP/mtp-Dark-Frost-35B-Q8_0.gguf:3550508fbbacd20d545a2d4f0b36125253aa27564b7f9ac799962400469ac65a"
   "mmproj-BF16.gguf:52b119b2618787a72ace354e7856ee72fa03f202f3994f9acaffe75128b74c5a"
+)
+# The standalone draft head is only fetched when it will actually be used; it is
+# 1.86 GiB that does not fit on a 24 GB card alongside everything else.
+[ "${DRAFT:-0}" = "1" ] && files+=(
+  "MTP/mtp-Dark-Frost-35B-Q8_0.gguf:3550508fbbacd20d545a2d4f0b36125253aa27564b7f9ac799962400469ac65a"
 )
 hf_auth=()
 [ -n "${HF_TOKEN:-}" ] && hf_auth=(-H "Authorization: Bearer $HF_TOKEN")
@@ -96,19 +100,25 @@ hf_auth=()
 # on its own, so a failure is isolated.
 fetch_one() {
   local path=$1 want=$2 out=$3 got
-  if [ -f "$out" ] && [ "$(sha256sum "$out" | cut -d' ' -f1)" = "$want" ]; then
-    say "have $(basename "$out")"
-    return 0
+  if [ -f "$out" ]; then
+    got=$(sha256sum "$out" | cut -d' ' -f1)
+    if [ "$got" = "$want" ]; then
+      say "have $(basename "$out")"
+      return 0
+    fi
+    # A mismatched file can never be fixed by resuming inside it.
+    say "discarding a bad $(basename "$out")"
+    rm -f "$out"
   fi
   say "fetch $path"
   if ! curl -fL -sS --retry 5 --retry-delay 5 -C - "${hf_auth[@]}" -o "$out" "$DL/$path"; then
     say "curl failed on $path"
+    say "if this was a 401, the repo is gated for your account; set HF_TOKEN in .env"
     return 1
   fi
   got=$(sha256sum "$out" | cut -d' ' -f1)
   if [ "$got" != "$want" ]; then
     say "checksum mismatch on $path: want $want got $got"
-    say "if this was a 401, the repo is gated for your account; set HF_TOKEN in .env"
     return 1
   fi
   say "done $(basename "$out")"
