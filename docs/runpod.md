@@ -215,3 +215,31 @@ should be fast local disk and not a network volume.
 
 Billing is per second. A four-hour session on an A40 with no volume is about $2.36, and `make down` takes it
 to zero.
+
+## A side note: when Runpod stops being the cheapest
+
+Prices below are per GPU-hour, checked 2026-12-11. They move, so check before you plan around them.
+
+| Card | Runpod Secure | Runpod Community | Nebius preemptible | Nebius on-demand |
+|---|---:|---:|---:|---:|
+| 24 GB (A5000, 3090) | $0.27 - $0.50 | $0.16 - $0.22 | not offered | not offered |
+| 48 GB (A40, A6000, L40S) | $0.59 - $0.69 | $0.33 - $0.79 | L40S $0.74 | L40S $1.55 |
+| 96 GB (RTX PRO 6000) | $2.69 | $1.69 | **$0.79** | $1.80 |
+
+**For one small GPU, Runpod wins, and that is the whole reason this repo targets it.** Nebius does not
+sell a 24 GB card at all, and its cheapest 48 GB option is above Runpod's A40. Dark-Frost needs 24 GB
+at 32K context, so the bottom of the market is exactly where Runpod is.
+
+**The crossover is multi-GPU.** A 500 GB model needs four to eight datacenter cards, and there Nebius
+charges from $0.79 per H200-hour against Runpod's $5.29. That is a different market, not a small
+margin.
+
+**One exception worth knowing.** If you want Dark-Frost at very long context, Nebius's 96 GB RTX PRO
+6000 at $0.79 preemptible beats Runpod's $1.09 - $2.69 for the same job: 21 GB of weights plus 1M
+tokens of KV fits comfortably in 96 GB.
+
+Two caveats before you switch. Preemptible means the machine can be taken back, and their prices are
+dynamic. And a 500 GB cold start takes about ninety minutes, so with a model that size you want warm
+storage, which costs more per month than a few hours of compute.
+
+This repo speaks the Runpod API only. Nebius would be a second provider integration, not a setting.
