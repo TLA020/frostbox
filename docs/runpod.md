@@ -32,19 +32,23 @@ is used either way and costs nothing extra.
 
 That is why `CTX=32768` is the default for a 24 GB card.
 
-## A bigger context costs almost nothing, if you have the VRAM
+## A bigger context costs VRAM and prefill time
 
-The KV cache here is small because only 10 of the 40 layers keep one, and those have 2 KV heads of
-256 dimensions: about **10 KiB per token** with `-ctk q8_0 -ctv q8_0`, so:
+The KV cache is smaller than a dense model's because only 10 of the 40 layers keep one, and those
+have 2 KV heads of 256 dimensions. **Measured** on an A40 with `-ctk q8_0 -ctv q8_0`: going from
+32K to 128K raised VRAM use from 21,735 to 23,757 MiB, so about **21 KiB per token**.
 
-| Context | KV cache | Prefill time at ~2,000 tok/s |
-|---:|---:|---:|
-| 32,768 | 0.3 GiB | under a minute |
-| 131,072 | 1.3 GiB | about a minute |
-| 262,144 | 2.6 GiB | about two minutes |
+| Context | KV cache | Total VRAM | Prefill at ~2,000 tok/s |
+|---:|---:|---:|---:|
+| 32,768 | 0.7 GiB | ~21.2 GiB | under a minute |
+| 131,072 | 2.7 GiB | ~23.2 GiB | about a minute |
+| 262,144 | 5.3 GiB | ~26 GiB | about two minutes |
+| 524,288 | 10.5 GiB | ~31 GiB | about four minutes |
+| 1,048,576 | 21 GiB | ~42 GiB | about nine minutes |
 
-On a 48 GB card the model uses about 21 GiB and a 128K context about 1.3 GiB, so there is no reason
-to stay at 32K. Measured on an A40: 23.8 GiB of 46 GB used at `CTX=131072`.
+On a 48 GB card, 32K is wasted. 256K is comfortable. Around 512K you have to watch the compute
+buffers as well, and a full 1M will not fit next to the weights on 46 GB of usable VRAM. The model
+supports 1M natively; this card does not.
 
 To raise it, change `CTX` in the Pod's `/workspace/frostbox/env` and restart `llama-server`, or set
 it before `make up`. Raise the client's own context limit to match, or the client will compact long
