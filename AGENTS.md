@@ -21,8 +21,8 @@ If you cannot guarantee you will run `make down`, do not run `make up`. Say so i
    asking, and never put an API key on a command line.
 2. `make status`. If a Pod is already running, reuse it. Two Pods means two bills.
 3. `make up`. It prints the GPU, the Pod id and the deadline. Record them in your working notes.
-4. `make ui` in the background, or `make tunnel` in its own session. The tunnel must stay open for
-   the UI and the API to work.
+4. `make tunnel` in the background. Use `make tunnel`, not `make ui`: the latter opens a browser,
+   which is not your job. The tunnel must stay open for the UI and the API to work.
 5. Do the task.
 6. `make down`. Always. Then `make status` to prove it is gone.
 
@@ -44,14 +44,15 @@ If you cannot guarantee you will run `make down`, do not run `make up`. Say so i
 You need a Runpod API key in `RUNPOD_API_KEY` and an SSH key. If either is missing, stop and report;
 do not create accounts, do not mail anyone for a code, do not guess.
 
-Set a deadline up front and enforce it yourself:
+Set the deadline when you rent, then enforce it:
 
 ```bash
-MAX_HOURS=2 make up
-( sleep $((MAX_HOURS * 3600)); make down ) &
+MAX_HOURS=2 make up     # records a deadline in state/
+make guard &            # terminates at that deadline, whatever happens next
 ```
 
-Prefer `make guard MAX_HOURS=N`, which does the same thing with logging.
+`MAX_HOURS` is read at `make up` time and stored. Changing it later does not move the deadline; to
+extend a session, stop the Pod and start it again with a new `MAX_HOURS`.
 
 ## Reporting
 

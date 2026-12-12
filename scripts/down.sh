@@ -16,21 +16,27 @@ for a in "$@"; do
   esac
 done
 
-POD=$(read_state pod_id "")
-[ -n "$POD" ] || POD=$(pod_id)
+POD=$(resolve_pod)
 if [ -z "$POD" ]; then
-  ok "no Pod named $POD_NAME is running"
+  ok "no Pod named $POD_NAME exists; nothing is billing"
   clear_state
   exit 0
 fi
 
 if [ "$MODE" = terminate ]; then
   step "terminating $POD"
-  runpodctl pod remove "$POD" >/dev/null 2>&1 || warn "the API refused the remove; try 'runpodctl pod remove $POD' by hand"
+  # 'pod delete' is the current verb; 'pod remove' only exists in the legacy
+  # word order. Failing here must be loud: a silent miss keeps billing.
+  runpodctl pod delete "$POD" || die "could not delete $POD; it is still billing. Retry or use the console."
+  for _ in $(seq 1 24); do
+    [ -z "$(pod_id)" ] && break
+    sleep 2
+  done
+  [ -z "$(pod_id)" ] || die "$POD still appears in 'pod list --all'; check the console"
   clear_state
   ok "gone, and so is the disk"
 else
   step "stopping $POD"
-  runpodctl pod stop "$POD" >/dev/null 2>&1 || warn "the API refused the stop; the Pod may still be running"
-  ok "stopped. Disk kept; 'make up' resumes."
+  runpodctl pod stop "$POD" || die "could not stop $POD; it is still billing"
+  ok "stopped. Disk kept; 'make up' resumes in under a minute."
 fi

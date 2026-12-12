@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Install llama.cpp and the model on the Pod, then start serve.sh.
-# Runs ON the Pod, not on your machine. Idempotent: skips whatever is already there.
+# Runs ON the Pod. Idempotent: skips whatever is already there.
+# All output goes to /workspace/frostbox/bootstrap.log, which `make logs` reads.
 set -euo pipefail
 
 ROOT=/workspace/frostbox
 MODEL_DIR=$ROOT/models
 LLAMA_DIR=$ROOT/llama.cpp
 mkdir -p "$MODEL_DIR" "$LLAMA_DIR"
-exec > >(tee -a "$ROOT/bootstrap.log") 2>&1
+exec >>"$ROOT/bootstrap.log" 2>&1
 
 # shellcheck source=/dev/null
 [ -f "$ROOT/env" ] && . "$ROOT/env"
@@ -17,28 +18,41 @@ PROFILE=${PROFILE:-full}
 LLAMA_TAG=${LLAMA_TAG:-b13145}
 
 say() { printf '[bootstrap] %s\n' "$*"; }
+say "start $(date -Is) profile=$PROFILE ctx=$CTX mtp=$MTP_DEPTH"
 
-say "toolchain"
-for t in curl tar jq; do command -v "$t" >/dev/null || { apt-get update -qq && apt-get install -y -qq curl tar jq >/dev/null; break; }; done
+for t in curl tar jq; do
+  command -v "$t" >/dev/null && continue
+  apt-get update -qq >/dev/null 2>&1 || true
+  apt-get install -y -qq curl tar jq >/dev/null 2>&1
+done
 command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | sed 's/^/[bootstrap] gpu /'
 
-# --- llama.cpp (prebuilt CUDA binaries, verified against the GitHub release digest) ---
+# --- llama.cpp: prebuilt CUDA binaries, checked against the release digest ---
 if [ ! -x "$LLAMA_DIR/bin/llama-server" ]; then
-  say "llama.cpp $LLAMA_TAG"
+  say "fetching llama.cpp $LLAMA_TAG"
   asset="llama-$LLAMA_TAG-bin-ubuntu-cuda-12.8-x64.tar.gz"
   url="https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_TAG/$asset"
-  want=$(curl -fsSL "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$LLAMA_TAG" |
-         jq -r --arg a "$asset" '.assets[] | select(.name == $a) | .digest' | head -n1)
+  auth=()
+  [ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+  want=$(curl -fsSL "${auth[@]}" \
+          "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$LLAMA_TAG" 2>/dev/null |
+         jq -r --arg a "$asset" '.assets[] | select(.name == $a) | .digest' 2>/dev/null | head -n1 || true)
   curl -fL --retry 5 -o "$ROOT/$asset" "$url"
   got="sha256:$(sha256sum "$ROOT/$asset" | cut -d' ' -f1)"
-  [ -n "$want" ] && [ "$want" != "null" ] && [ "$want" = "$got" ] ||
-    { say "checksum mismatch: want $want got $got"; exit 1; }
+  if [ -z "$want" ] || [ "$want" = "null" ]; then
+    say "WARNING: could not read the published digest (GitHub rate limit?); got $got unverified"
+  elif [ "$want" != "$got" ]; then
+    say "checksum mismatch: want $want got $got"
+    exit 1
+  else
+    say "digest ok"
+  fi
   tar xzf "$ROOT/$asset" -C "$LLAMA_DIR" --strip-components=1
   rm -f "$ROOT/$asset"
 fi
-"$LLAMA_DIR/bin/llama-server" --version | tail -n1 | sed 's/^/[bootstrap] /'
+"$LLAMA_DIR/bin/llama-server" --version 2>&1 | tail -n1 | sed 's/^/[bootstrap] /'
 
-# --- model: two GGUF shards plus the optional MTP head and the vision projector ---
+# --- model: two GGUF shards, the optional MTP head, and the vision projector ---
 DL="https://huggingface.co/Blackfrost-AI/Dark-Frost-35B-GGUF/resolve/main"
 files=(
   "UD-IQ4_XS/Dark-Frost-35B-UD-IQ4_XS-00001-of-00002.gguf:fca4bdf9fb3cc5c8a52c1672ff2067f24a8974e5bf299ee8e5d7589355ea6c34"
@@ -54,7 +68,8 @@ for entry in "${files[@]}"; do
     continue
   fi
   say "downloading $(basename "$path")"
-  auth=(); [ -n "${HF_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $HF_TOKEN")
+  auth=()
+  [ -n "${HF_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $HF_TOKEN")
   curl -fL --retry 5 --retry-delay 5 -C - "${auth[@]}" -o "$out" "$DL/$path"
   got=$(sha256sum "$out" | cut -d' ' -f1)
   if [ "$got" != "$want" ]; then
@@ -65,15 +80,15 @@ for entry in "${files[@]}"; do
 done
 
 # --- start ---
-say "starting the server (context $CTX, profile $PROFILE)"
-cd "$ROOT"
 if pgrep -f 'llama-server' >/dev/null; then
   say "llama-server already running"
-else
-  nohup env CTX="$CTX" MTP_DEPTH="$MTP_DEPTH" PROFILE="$PROFILE" API_KEY="${API_KEY:-}" \
-    bash scripts/serve.sh >> serve.log 2>&1 &
-  disown
+  exit 0
 fi
+say "starting the server"
+cd "$ROOT"
+# The API key is read from the env file on the Pod, never passed on a command line.
+setsid env CTX="$CTX" MTP_DEPTH="$MTP_DEPTH" PROFILE="$PROFILE" API_KEY="${API_KEY:-}" \
+  bash scripts/serve.sh >> serve.log 2>&1 < /dev/null &
 
 for _ in $(seq 1 120); do
   curl -sf -o /dev/null http://127.0.0.1:8080/health && { say "healthy"; exit 0; }

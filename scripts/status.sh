@@ -1,50 +1,63 @@
 #!/usr/bin/env bash
-# What is running, what did it cost so far, how long is left.
+# What is running, what it costs, how long is left.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 require_key
 need runpodctl
 
-POD=$(read_state pod_id "")
-[ -n "$POD" ] || POD=$(pod_id)
-
+POD=$(resolve_pod)
 if [ -z "$POD" ]; then
-  printf 'No Pod named %s. Nothing to pay for.\n' "$POD_NAME"
+  printf 'No Pod named %s. Nothing is billing.\n' "$POD_NAME"
   exit 0
 fi
 
-STATUS=$(pod_status "$POD")
-GPU=$(runpodctl pod get "$POD" 2>/dev/null | jq -r '.machine.gpuTypeId // .gpuTypeId // "unknown"' 2>/dev/null || echo unknown)
+META=$(pod_json)
+STATUS=$(printf '%s' "$META" | jq -r '.runtimeStatus // "unknown"')
+RATE=$(printf '%s' "$META" | jq -r '.costPerHr // empty')
+GPU=$(printf '%s' "$META" | jq -r '.gpuTypeId // .machine.gpuTypeId // .imageName // "unknown"')
+UPTIME=$(printf '%s' "$META" | jq -r '.uptimeSeconds // empty')
+
 printf 'pod      %s\nstatus   %s\ngpu      %s\n' "$POD" "$STATUS" "$GPU"
 
-if [ "$STATUS" = "RUNNING" ] || [ "$STATUS" = "running" ]; then
-  ELAPSED=$(elapsed_seconds)
-  RATE=${RATE_PER_HOUR:-0.27}
-  printf 'uptime   %s\n' "$(human_duration "$ELAPSED")"
-  printf 'spend    about $%s so far at $%s/h\n' "$(awk -v e="$ELAPSED" -v r="$RATE" 'BEGIN{printf "%.2f", e/3600*r}')" "$RATE"
-  DEADLINE=$(read_state deadline "")
-  if [ -n "$DEADLINE" ]; then
-    LEFT=$(( DEADLINE - $(date +%s) ))
-    if [ "$LEFT" -le 0 ]; then
-      printf 'deadline passed %s ago. Run: make down\n' "$(human_duration $(( -LEFT )))"
+case "$STATUS" in
+  running)
+    if [ -n "$UPTIME" ]; then
+      printf 'uptime   %s\n' "$(human_duration "$UPTIME")"
     else
-      printf 'left     %s until the deadline\n' "$(human_duration "$LEFT")"
+      printf 'uptime   %s (since this session)\n' "$(human_duration "$(elapsed_seconds)")"
     fi
-  else
-    printf 'deadline none set. Run: make guard MAX_HOURS=2\n'
-  fi
-  HOST=$(read_state host ""); PORT=$(read_state port "")
-  if [ -n "$HOST" ] && [ -n "$PORT" ]; then
-    printf 'address  %s:%s\n' "$HOST" "$PORT"
-    if ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no \
-           -o UserKnownHostsFile="$STATE_DIR/known_hosts" -i "$SSH_KEY" -p "$PORT" \
-           "root@$HOST" 'curl -sf -o /dev/null http://127.0.0.1:8080/health' </dev/null 2>/dev/null; then
-      printf 'server   healthy\n'
+    if [ -n "$RATE" ] && [ "$RATE" != "null" ]; then
+      SECS=${UPTIME:-$(elapsed_seconds)}
+      printf 'spend    about $%s so far at $%s/h\n' \
+        "$(awk -v e="$SECS" -v r="$RATE" 'BEGIN{printf "%.2f", e/3600*r}')" "$RATE"
+    fi
+    DEADLINE=$(read_state deadline "")
+    if [ -n "$DEADLINE" ]; then
+      LEFT=$(( DEADLINE - $(date +%s) ))
+      if [ "$LEFT" -le 0 ]; then
+        printf 'deadline passed %s ago. Run: make down\n' "$(human_duration $(( -LEFT )))"
+      else
+        printf 'left     %s until the deadline\n' "$(human_duration "$LEFT")"
+      fi
     else
-      printf 'server   not answering (make logs)\n'
+      printf 'deadline none recorded in this checkout. Set one with MAX_HOURS on the next up.\n'
     fi
-  fi
-else
-  printf 'The meter is off. Disk is still billed at roughly $0.20/GB/month.\n'
-fi
+    HOST=$(read_state host ""); PORT=$(read_state port "")
+    if [ -n "$HOST" ] && [ -n "$PORT" ]; then
+      if ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
+             -o UserKnownHostsFile="$STATE_DIR/known_hosts" -i "$SSH_KEY" -p "$PORT" \
+             "root@$HOST" 'curl -sf -o /dev/null http://127.0.0.1:8080/health' </dev/null 2>/dev/null; then
+        printf 'server   healthy\n'
+      else
+        printf 'server   not answering (make logs)\n'
+      fi
+    fi
+    ;;
+  stopped)
+    printf 'The meter is off. The disk is still billed, roughly $0.20/GB/month.\n'
+    ;;
+  *)
+    printf 'Unexpected state. Check the console before assuming nothing is billed.\n'
+    ;;
+esac

@@ -26,23 +26,21 @@ args=(
   --host 127.0.0.1 --port 8080
 )
 
-# Shard 2 holds the PLE n-gram table. llama.cpp finds it next to shard 1 and
-# memory-maps it from disk, so it never has to sit in VRAM.
-if [ -f "$MODELS/mtp-Dark-Frost-35B-Q8_0.gguf" ]; then
-  args+=(-md "$MODELS/mtp-Dark-Frost-35B-Q8_0.gguf")
-fi
-if [ "$MTP_DEPTH" -gt 0 ]; then
-  args+=(--spec-type draft-mtp --spec-draft-n-max "$MTP_DEPTH")
+# Speculative decoding needs both a draft model and a spec type. Passing the
+# spec type alone makes llama-server refuse to start, so they move together.
+if [ -f "$MODELS/mtp-Dark-Frost-35B-Q8_0.gguf" ] && [ "$MTP_DEPTH" -gt 0 ]; then
+  args+=(-md "$MODELS/mtp-Dark-Frost-35B-Q8_0.gguf" --spec-type draft-mtp --spec-draft-n-max "$MTP_DEPTH")
 fi
 
 if [ "$PROFILE" = "hybrid" ]; then
-  # Small GPU: keep attention, shared experts and the PLE bridge on the GPU and
-  # leave the routed experts in system RAM. Measured by the model authors at
-  # 3.4 GiB VRAM, so this works on a 4-8 GB card.
+  # Small GPU: attention, shared experts and the PLE bridge stay on the GPU and
+  # the routed experts live in system RAM. The model authors measured 3.4 GiB
+  # of VRAM this way, so it runs on a 4-8 GB card.
   args+=(-ngl 99 -ot '\.ffn_.*_exps\.=CPU')
 else
   # 24 GB or more: everything on the GPU. The authors measured 20.9 GiB at 32K
-  # context including the vision projector.
+  # context including the vision projector. Shard 2 is memory-mapped from disk,
+  # so it is not part of that figure.
   args+=(-ngl 99)
 fi
 
