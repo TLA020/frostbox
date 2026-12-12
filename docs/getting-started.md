@@ -11,6 +11,12 @@ Two routes. The browser is the normal one.
 <https://console.runpod.io/user/settings>. Add a budget limit on the same page. Do that before the
 first Pod, not after.
 
+When creating the key you choose **All**, **Restricted** or **Read Only**. This repo needs to create,
+stop and delete Pods, so **Read Only will not work**: `make up` fails at the first write. Choose
+**Restricted** if the grid offers Pods Read/Write plus Account Read; if it does not, use **All** and
+lean on the budget limit, a recognisable key name, and revoking it when you are done. A key cannot
+spend past your account limit either way.
+
 **From a terminal**, if you would rather not open the console:
 
 ```bash
