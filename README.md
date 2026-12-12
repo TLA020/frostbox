@@ -70,6 +70,23 @@ A `Read Only` key cannot create a Pod. No account yet, or `make up` fails on som
 [`docs/getting-started.md`](docs/getting-started.md) covers the first ten minutes and the errors we
 have actually hit.
 
+## Let an agent do it
+
+Everything above is also a runbook an agent can follow. [`llms.txt`](llms.txt) is written for exactly
+that: the step order, the checks, the endpoint contract, and the rules it must not break. Paste this
+into Claude Code, opencode, Codex, Cursor or anything else with a shell:
+
+> Clone https://github.com/TLA020/frostbox and read `llms.txt`. Get Dark-Frost-35B running and give me
+> a local endpoint I can chat with. Ask before you create anything that costs money, and stop
+> everything when I say so.
+
+What it is allowed to do without asking: read the catalog, run `make doctor`, `make gpus`, `make
+status`, `make bench`, `make logs`. What it must ask about: creating a Pod, which means a GPU and a
+price. What it must always do: `make down` at the end, including after a failure.
+
+[`AGENTS.md`](AGENTS.md) has the same rules written for an agent editing this repo rather than using
+it.
+
 ## What it costs
 
 Pods bill per second. A two-hour session on an A40 is about $1.20, and `make down` takes it to zero.
