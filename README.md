@@ -42,7 +42,8 @@ Two habits that matter more than anything in this repo:
 
 ## Requirements
 
-- `runpodctl` ([install](https://docs.runpod.io/runpodctl/overview)) and a Runpod API key
+- A Runpod account with a budget limit, and `runpodctl` ([install](https://docs.runpod.io/runpodctl/overview)).
+  No account yet? See [`docs/getting-started.md`](docs/getting-started.md).
 - `ssh`, `scp`, `curl`, `jq`, `make`
 - An SSH key registered with Runpod (`runpodctl doctor` does both)
 
@@ -99,7 +100,8 @@ curl -s http://127.0.0.1:18081/v1/chat/completions \
 
 ```
 scripts/     up, down, status, tunnel, bootstrap (on the Pod), serve, bench
-docs/        runpod.md (Pod shape and costs), models.md (quant choices), harness.md (API contract)
+docs/        getting-started.md (no account yet), runpod.md (Pod shape and costs),
+             models.md (quant choices), harness.md (API contract)
 AGENTS.md    operating rules for agents
 ```
 

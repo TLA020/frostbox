@@ -17,8 +17,9 @@ If you cannot guarantee you will run `make down`, do not run `make up`. Say so i
 
 ## Workflow
 
-1. `make doctor`. If it fails, stop and report what is missing. Do not install `runpodctl` without
-   asking, and never put an API key on a command line.
+1. `make doctor`. If it fails, stop and report what is missing. `docs/getting-started.md` covers the
+   no-account case. Do not install `runpodctl` without asking, and never put an API key on a command
+   line.
 2. `make status`. If a Pod is already running, reuse it. Two Pods means two bills.
 3. `make up`. It prints the GPU, the Pod id and the deadline. Record them in your working notes.
 4. `make tunnel` in the background. Use `make tunnel`, not `make ui`: the latter opens a browser,
@@ -28,6 +29,9 @@ If you cannot guarantee you will run `make down`, do not run `make up`. Say so i
 
 ## Hard rules
 
+- **No account, no key: stop.** Creating a Runpod account, accepting terms, or completing an email
+  sign-in is the human's decision, not yours, because it creates a billing relationship. Point them
+  at `docs/getting-started.md` and wait.
 - **Never expose port 8080.** No `--ports 8080/http`, no public proxy URL. Reach the server only
   through `make tunnel` on `127.0.0.1`. The proxy is unauthenticated and times out at 100 seconds.
 - **Never print or log `API_KEY`.** It lives in `.env` and `state/`. Both are gitignored. Read it
