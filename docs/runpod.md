@@ -42,7 +42,7 @@ have 2 KV heads of 256 dimensions. **Measured** on an A40 with `-ctk q8_0 -ctv q
 |---:|---:|---:|---:|
 | 32,768 | 0.7 GiB | ~21.2 GiB | under a minute |
 | 131,072 | 2.7 GiB | ~23.2 GiB | about a minute |
-| 262,144 | 5.3 GiB | ~26 GiB | about two minutes |
+| 262,144 | 5.3 GiB | 26.4 GiB (measured) | about two minutes |
 | 524,288 | 10.5 GiB | ~31 GiB | about four minutes |
 | 1,048,576 | 21 GiB | ~42 GiB | about nine minutes |
 
