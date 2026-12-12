@@ -12,10 +12,21 @@ Two routes. The browser is the normal one.
 first Pod, not after.
 
 When creating the key you choose **All**, **Restricted** or **Read Only**. This repo needs to create,
-stop and delete Pods, so **Read Only will not work**: `make up` fails at the first write. Choose
-**Restricted** if the grid offers Pods Read/Write plus Account Read; if it does not, use **All** and
-lean on the budget limit, a recognisable key name, and revoking it when you are done. A key cannot
-spend past your account limit either way.
+stop and delete Pods, so **Read Only will not work**: `make up` fails at the first write.
+
+Tick exactly two rows under **Developer API**:
+
+| Row | Permission | Why |
+|---|---|---|
+| Pods | Read and Write | list, get, create, start, stop, delete |
+| Authentication | Read and Write | `runpodctl doctor` registers your SSH key |
+
+Everything else can stay off. Volumes is about network volumes, not the disk attached to a Pod. If
+the Restricted grid is unavailable, use **All** and lean on the budget limit, a recognisable key
+name, and revoking it when you are done. A key cannot spend past your account limit either way.
+
+Note the expiry date you set on the key, and put a reminder on it. An expired key fails with an
+authentication error that does not look like an expiry.
 
 **From a terminal**, if you would rather not open the console:
 
