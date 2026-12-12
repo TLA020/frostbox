@@ -18,11 +18,22 @@ done
 require_key
 for t in runpodctl jq ssh scp; do need "$t"; done
 
-GPU_ID=${GPU_ID:-"NVIDIA RTX A5000"}
+# Runpod's catalog only lists GPUs that are available *right now*, and it churns
+# by the minute: 'gpu list' can drop A40 and gain 3090 two minutes later. A GPU
+# that is not listed fails to create with "There are no longer any instances
+# available with the requested specifications", which is literal, not a bug in
+# the request. RTX A5000, the old default here, is no longer offered at all.
+GPU_ID=${GPU_ID:-"NVIDIA A40"}
 GPU_COUNT=${GPU_COUNT:-1}
 CLOUD_TYPE=${CLOUD_TYPE:-SECURE}
-IMAGE=${IMAGE:-nvidia/cuda:12.8.1-runtime-ubuntu24.04}
-CONTAINER_DISK_GB=${CONTAINER_DISK_GB:-50}
+# Two requirements, both hard: glibc >= 2.38 for the prebuilt llama.cpp binaries
+# (so Ubuntu 24.04, which has 2.39), and a CMD that keeps running and starts
+# sshd. nvidia/cuda:*-runtime-* satisfies the first and fails the second: its
+# Cmd is null, so the container prints a banner, exits, and SSH never opens.
+# runpod/base runs /start.sh, which installs PUBLIC_KEY and starts sshd.
+IMAGE=${IMAGE:-runpod/base:3.1.0-cuda1281-ubuntu2404}
+# 6.6 GB image + 33 GB of model + 0.9 GB of binaries is just over 40 GB.
+CONTAINER_DISK_GB=${CONTAINER_DISK_GB:-60}
 VOLUME_GB=${VOLUME_GB:-0}
 CTX=${CTX:-32768}
 MTP_DEPTH=${MTP_DEPTH:-2}
@@ -44,14 +55,21 @@ fi
 # shows the real costPerHr from the API.
 RATE=${RATE_PER_HOUR:-}
 if [ -z "$RATE" ]; then
-  case "$GPU_ID" in
-    *A5000*) RATE=0.27 ;;
-    *3090*)  RATE=0.50 ;;
-    *A40*)   RATE=0.59 ;;
-    *A6000*) RATE=0.69 ;;
-    *4090*)  RATE=0.89 ;;
-    *L40S*)  RATE=1.09 ;;
-    *)       RATE=0.50 ;;
+  # Secure and Community differ by roughly half, so the cloud matters.
+  case "$GPU_ID:$CLOUD_TYPE" in
+    *A5000*:SECURE)     RATE=0.27 ;;
+    *A5000*:COMMUNITY)  RATE=0.16 ;;
+    *3090*:SECURE)      RATE=0.50 ;;
+    *3090*:COMMUNITY)   RATE=0.22 ;;
+    *A6000*:SECURE)     RATE=0.69 ;;
+    *A6000*:COMMUNITY)  RATE=0.33 ;;
+    *A40*:SECURE)       RATE=0.59 ;;
+    *A40*:COMMUNITY)    RATE=0.35 ;;
+    *4090*:SECURE)      RATE=0.89 ;;
+    *4090*:COMMUNITY)   RATE=0.34 ;;
+    *L40S*:SECURE)      RATE=1.09 ;;
+    *L40S*:COMMUNITY)   RATE=0.79 ;;
+    *)                  RATE=0.50 ;;
   esac
 fi
 

@@ -12,10 +12,15 @@ if [ -z "$POD" ]; then
   exit 0
 fi
 
-META=$(pod_json)
+# 'pod get' is the only call with a truthful runtimeStatus and uptime; fall back
+# to the list only if it fails, so a dead API still prints something.
+META=$(pod_get_json "$POD" || true)
+[ -n "$META" ] || META=$(pod_json)
 STATUS=$(printf '%s' "$META" | jq -r '.runtimeStatus // "unknown"')
 RATE=$(printf '%s' "$META" | jq -r '.costPerHr // empty')
-GPU=$(printf '%s' "$META" | jq -r '.gpuTypeId // .machine.gpuTypeId // .imageName // "unknown"')
+# 'pod list' reports the GPU as .gpuId; .gpuTypeId exists but is always null, so
+# putting it first made this print .imageName under a "gpu" label.
+GPU=$(printf '%s' "$META" | jq -r '.gpuId // .gpuTypeId // .machine.gpuTypeId // "unknown"')
 UPTIME=$(printf '%s' "$META" | jq -r '.uptimeSeconds // empty')
 
 printf 'pod      %s\nstatus   %s\ngpu      %s\n' "$POD" "$STATUS" "$GPU"
