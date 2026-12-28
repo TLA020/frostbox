@@ -3,11 +3,21 @@
 Rent a GPU, serve [Dark-Frost-35B](https://huggingface.co/Blackfrost-AI/Dark-Frost-35B-GGUF) on it,
 chat with it in a browser, and delete the whole thing again. One command each way.
 
-```bash
-make up      # pick a GPU with stock, install, download the model, serve
-make ui      # chat at http://127.0.0.1:18081
-make down    # terminate, stop paying
-```
+## Let an agent do it
+
+Paste this into Claude Code, OpenCode, Codex, Cursor or another coding agent with shell access.
+[`llms.txt`](llms.txt) gives the agent the step order, checks, and endpoint contract.
+
+> Clone https://github.com/TLA020/frostbox and read `llms.txt`. Get Dark-Frost-35B running and give me
+> a local endpoint I can chat with. Ask before you create anything that costs money, and stop
+> everything when I say so.
+
+What it is allowed to do without asking: read the catalog, run `make doctor`, `make gpus`, `make
+status`, `make bench`, `make logs`. What it must ask about: creating a Pod, which means a GPU and a
+price. What it must always do: `make down` at the end, including after a failure.
+
+[`AGENTS.md`](AGENTS.md) has the same rules written for an agent editing this repo rather than using
+it.
 
 The model is reachable **only** through an SSH tunnel on your own machine: port 8080 is never
 published. SSH itself is open on the Pod, because that is how the install and the tunnel work. A
@@ -32,9 +42,17 @@ Treat the numbers as claims, not as measurements.
 This repo is deliberately standalone: one model, one endpoint, one tunnel. If you have a harness that
 wants an OpenAI-compatible endpoint, [`docs/harness.md`](docs/harness.md) is the whole contract.
 
-## Quickstart
+## Manual setup
 
-From a fresh clone, in this order. Skip the steps you have already done.
+If you prefer to run Frostbox yourself, these are the commands you’ll use once set up.
+
+```bash
+make up      # pick a GPU with stock, install, download the model, serve
+make ui      # chat at http://127.0.0.1:18081
+make down    # terminate, stop paying
+```
+
+For a fresh clone, follow the steps below in order. Skip any you have already done.
 
 ```bash
 git clone <this repo> && cd frostbox
@@ -69,23 +87,6 @@ make down
 A `Read Only` key cannot create a Pod. No account yet, or `make up` fails on something unexpected?
 [`docs/getting-started.md`](docs/getting-started.md) covers the first ten minutes and the errors we
 have actually hit.
-
-## Let an agent do it
-
-Everything above is also a runbook an agent can follow. [`llms.txt`](llms.txt) is written for exactly
-that: the step order, the checks, the endpoint contract, and the rules it must not break. Paste this
-into Claude Code, opencode, Codex, Cursor or anything else with a shell:
-
-> Clone https://github.com/TLA020/frostbox and read `llms.txt`. Get Dark-Frost-35B running and give me
-> a local endpoint I can chat with. Ask before you create anything that costs money, and stop
-> everything when I say so.
-
-What it is allowed to do without asking: read the catalog, run `make doctor`, `make gpus`, `make
-status`, `make bench`, `make logs`. What it must ask about: creating a Pod, which means a GPU and a
-price. What it must always do: `make down` at the end, including after a failure.
-
-[`AGENTS.md`](AGENTS.md) has the same rules written for an agent editing this repo rather than using
-it.
 
 ## What it costs
 
